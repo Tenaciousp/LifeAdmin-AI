@@ -36,7 +36,7 @@ jobs:
     env:
       APPLE_BUILD_NUMBER: ${{ inputs.build_number }}
       HOMEADMIN_BUILD_PROFILE: ${{ inputs.build_profile }}
-      VITE_AI_DRAFT_API_BASE_URL: ${{ vars.HOMEADMIN_AI_API_ORIGIN }}
+      VITE_AI_DRAFT_API_BASE_URL: ${{ inputs.build_profile == 'live-release' && vars.HOMEADMIN_AI_API_ORIGIN || '' }}
     steps:
       - uses: actions/checkout@v4
         with:
