@@ -259,8 +259,12 @@ jobs:
               "distribution_mode_requested": ("testflight-internal-only"
                   if os.environ["HOMEADMIN_BUILD_PROFILE"] == "internal-offline"
                   else "app-store-connect"),
-              "distribution_mode_verified": False,
-              "scope": "Signed build only; not uploaded, installed or accepted by Apple"
+              "distribution_mode_verified": (
+                  os.environ["HOMEADMIN_BUILD_PROFILE"] == "internal-offline"
+                  and plistlib.loads((temporary / "ExportOptions.plist").read_bytes()).get("testFlightInternalTestingOnly") is True
+                  and len(ipas) == 1
+              ),
+              "scope": "Internal-only export option verified by Xcode; not uploaded, installed or accepted by Apple"
           }, indent=2) + "\n")
           PY
 
