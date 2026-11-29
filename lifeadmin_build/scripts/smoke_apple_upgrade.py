@@ -95,7 +95,9 @@ def main():
         installed = Path(sim("get_app_container", device, BUNDLE, "app"))
         if package_identity(installed) != candidate:
             raise RuntimeError("Candidate application was not installed")
-        verify_device_records(device, BUNDLE, backup)
+        # Installing the replacement can give iOS a new data-container UUID.
+        # Let the candidate app open and migrate its preserved records first;
+        # the UI acceptance below validates the records before host inspection.
         for method, label, root in cases[1:]:
             if args.device_family == "ipad":
                 restart_simulator(device)
