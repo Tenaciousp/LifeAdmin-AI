@@ -925,6 +925,20 @@ final class LifeAdminUITests: XCTestCase {
         cancel.tap()
     }
 
+    private func selectSyntheticBillPhoto() {
+        // The iPad picker also exposes collection cells for sidebar albums.
+        // Select an actual thumbnail from the photo grid, not the first cell.
+        // The imported synthetic bill is the newest photo; value assertions
+        // below ensure the selected image really contains the fixture.
+        let photo = app.images.matching(identifier: "PXGGridLayout-Info")
+            .matching(NSPredicate(format: "label BEGINSWITH %@", "Photo,"))
+            .firstMatch
+        XCTAssertTrue(photo.waitForExistence(timeout: 20),
+                      "System photo picker should contain the synthetic bill thumbnail")
+        XCTAssertTrue(photo.isHittable, "Synthetic bill thumbnail must be reachable")
+        photo.tap()
+    }
+
     private func exerciseBillPhotoReviewAndCancellation() {
         let choose = app.buttons["Choose bill photo"]
         if !choose.exists {
@@ -940,9 +954,7 @@ final class LifeAdminUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Photo selection cancelled. Your bill details are unchanged."].waitForExistence(timeout: 10))
         reveal(choose)
         choose.tap()
-        let photo = app.collectionViews.cells.firstMatch
-        XCTAssertTrue(photo.waitForExistence(timeout: 20), "System photo picker should contain the synthetic bill")
-        photo.tap()
+        selectSyntheticBillPhoto()
         let review = app.staticTexts["Check the bill details"]
         XCTAssertTrue(review.waitForExistence(timeout: 60), "Vision must return to bill review")
         XCTAssertEqual(app.textFields["Provider"].value as? String, "Sky")
@@ -955,8 +967,7 @@ final class LifeAdminUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Review cancelled. Your bill form is unchanged."].waitForExistence(timeout: 10))
         reveal(choose)
         choose.tap()
-        XCTAssertTrue(photo.waitForExistence(timeout: 20))
-        photo.tap()
+        selectSyntheticBillPhoto()
         XCTAssertTrue(review.waitForExistence(timeout: 60))
         let confirmed = app.checkBoxes["I checked these values against my bill. This is a monthly bill in GBP."]
         reveal(confirmed)
