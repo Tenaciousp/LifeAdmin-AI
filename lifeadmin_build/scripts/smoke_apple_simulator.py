@@ -351,7 +351,11 @@ def main():
                 photo_fixture = Path(os.environ["RUNNER_TEMP"]) / "homeadmin-synthetic-bill.png"
                 if not photo_fixture.is_file():
                     raise RuntimeError("Synthetic bill photo fixture is missing")
+                # Start Photos once before importing media. A fresh simulator can
+                # report boot-ready while its Photos library service is still cold.
+                sim("launch", device, "com.apple.mobileslideshow", timeout=120)
                 sim("addmedia", device, str(photo_fixture))
+                sim("terminate", device, "com.apple.mobileslideshow")
                 run_ui_test(device, evidence, "testAppleAccessibilityAuditOnBillsAndPlan",
                             "accessibility-ui-tests.log", str(evidence / "accessibility.xcresult"))
                 accessibility = verify_device_records(device, bundle, fixture)
