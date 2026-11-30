@@ -11,16 +11,13 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-defaults:
-  run:
-    shell: bash
-
 jobs:
   verify:
     # Playwright 1.56.1 headless shell does not support Ubuntu 26.04.
     runs-on: ubuntu-24.04
     defaults:
       run:
+        shell: bash
         working-directory: lifeadmin_build
 
     steps:
@@ -199,6 +196,7 @@ jobs:
       contents: read
     defaults:
       run:
+        shell: bash
         working-directory: lifeadmin_build
     steps:
       - name: Check out repository
@@ -298,6 +296,7 @@ jobs:
       contents: read
     defaults:
       run:
+        shell: bash
         working-directory: lifeadmin_build
     steps:
       - name: Check out repository
@@ -408,6 +407,7 @@ jobs:
       contents: read
     defaults:
       run:
+        shell: bash
         working-directory: lifeadmin_build
     steps:
       - name: Check out repository
@@ -524,6 +524,7 @@ jobs:
       contents: read
     defaults:
       run:
+        shell: bash
         working-directory: lifeadmin_build
     steps:
       - name: Check out repository
@@ -555,11 +556,24 @@ jobs:
         shell: bash
         working-directory: lifeadmin_build/native
         run: |
-          xcodebuild -project ios/App/App.xcodeproj -scheme App \
-            -configuration Debug -sdk iphonesimulator \
-            -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath build-ios-simulator \
-            CODE_SIGNING_ALLOWED=NO build
+          # Retry only the observed HTTP 618 release download failure.
+          for attempt in 1 2; do
+            set +e
+            xcodebuild -project ios/App/App.xcodeproj -scheme App \
+              -configuration Debug -sdk iphonesimulator \
+              -destination 'generic/platform=iOS Simulator' \
+              -derivedDataPath build-ios-simulator \
+              CODE_SIGNING_ALLOWED=NO build 2>&1 | tee "apple-preview-build-attempt-${attempt}.log"
+            result=${PIPESTATUS[0]}
+            set -e
+            cp "apple-preview-build-attempt-${attempt}.log" apple-preview-build.log
+            if [ "$result" -eq 0 ]; then exit 0; fi
+            if [ "$attempt" -eq 2 ] || ! grep -Eq 'failed downloading.*badResponseStatusCode\(618\)' apple-preview-build.log; then
+              exit "$result"
+            fi
+            echo "GitHub release download returned HTTP 618; retrying once."
+            sleep 15
+          done
 
       - name: Capture required-size native store previews
         working-directory: lifeadmin_build/native
@@ -572,6 +586,7 @@ jobs:
           name: lifeadmin-store-previews-${{ matrix.device-family }}-${{ github.sha }}
           path: |
             lifeadmin_build/native/store-screenshots/
+            lifeadmin_build/native/apple-preview-build*.log
             lifeadmin_build/native/apple-launch-evidence/
           if-no-files-found: error
           retention-days: 14
