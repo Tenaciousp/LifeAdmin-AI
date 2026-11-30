@@ -11,6 +11,10 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   verify:
     # Playwright 1.56.1 headless shell does not support Ubuntu 26.04.
@@ -242,12 +246,25 @@ jobs:
       - name: Compile unsigned Apple simulator package
         working-directory: lifeadmin_build/native
         run: |
-          xcodebuild -project ios/App/App.xcodeproj -scheme App \
-            -configuration Debug -sdk iphonesimulator \
-            -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath build-ios-simulator \
-            -resultBundlePath build-ios-simulator.xcresult \
-            CODE_SIGNING_ALLOWED=NO build 2>&1 | tee apple-build.log
+          # Retry only the observed HTTP 618 release download failure.
+          for attempt in 1 2; do
+            set +e
+            xcodebuild -project ios/App/App.xcodeproj -scheme App \
+              -configuration Debug -sdk iphonesimulator \
+              -destination 'generic/platform=iOS Simulator' \
+              -derivedDataPath build-ios-simulator \
+              -resultBundlePath "build-ios-simulator-attempt-${attempt}.xcresult" \
+              CODE_SIGNING_ALLOWED=NO build 2>&1 | tee "apple-build-attempt-${attempt}.log"
+            result=${PIPESTATUS[0]}
+            set -e
+            cp "apple-build-attempt-${attempt}.log" apple-build.log
+            if [ "$result" -eq 0 ]; then exit 0; fi
+            if [ "$attempt" -eq 2 ] || ! grep -Eq 'failed downloading.*badResponseStatusCode\(618\)' apple-build.log; then
+              exit "$result"
+            fi
+            echo "GitHub release download returned HTTP 618; retrying once."
+            sleep 15
+          done
 
       - name: Check Apple startup and interactive persistence
         working-directory: lifeadmin_build/native
@@ -261,8 +278,8 @@ jobs:
           path: |
             lifeadmin_build/native/apple-ui-tests.xcresult/
             lifeadmin_build/native/apple-launch-evidence/
-            lifeadmin_build/native/apple-build.log
-            lifeadmin_build/native/build-ios-simulator.xcresult/
+            lifeadmin_build/native/apple-build*.log
+            lifeadmin_build/native/build-ios-simulator-attempt-*.xcresult/
           if-no-files-found: warn
           retention-days: 14
 
@@ -330,12 +347,25 @@ jobs:
       - name: Compile unsigned Apple simulator package
         working-directory: lifeadmin_build/native
         run: |
-          xcodebuild -project ios/App/App.xcodeproj -scheme App \
-            -configuration Debug -sdk iphonesimulator \
-            -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath build-ios-simulator \
-            -resultBundlePath build-ios-simulator.xcresult \
-            CODE_SIGNING_ALLOWED=NO build 2>&1 | tee apple-build.log
+          # Retry only the observed HTTP 618 release download failure.
+          for attempt in 1 2; do
+            set +e
+            xcodebuild -project ios/App/App.xcodeproj -scheme App \
+              -configuration Debug -sdk iphonesimulator \
+              -destination 'generic/platform=iOS Simulator' \
+              -derivedDataPath build-ios-simulator \
+              -resultBundlePath "build-ios-simulator-attempt-${attempt}.xcresult" \
+              CODE_SIGNING_ALLOWED=NO build 2>&1 | tee "apple-build-attempt-${attempt}.log"
+            result=${PIPESTATUS[0]}
+            set -e
+            cp "apple-build-attempt-${attempt}.log" apple-build.log
+            if [ "$result" -eq 0 ]; then exit 0; fi
+            if [ "$attempt" -eq 2 ] || ! grep -Eq 'failed downloading.*badResponseStatusCode\(618\)' apple-build.log; then
+              exit "$result"
+            fi
+            echo "GitHub release download returned HTTP 618; retrying once."
+            sleep 15
+          done
 
       - name: Build older offline customer assets
         working-directory: upgrade-baseline/lifeadmin_build
@@ -363,8 +393,8 @@ jobs:
           name: lifeadmin-apple-upgrade-${{ matrix.device-family }}-${{ github.sha }}
           path: |
             lifeadmin_build/native/apple-launch-evidence/
-            lifeadmin_build/native/apple-build.log
-            lifeadmin_build/native/build-ios-simulator.xcresult/
+            lifeadmin_build/native/apple-build*.log
+            lifeadmin_build/native/build-ios-simulator-attempt-*.xcresult/
           if-no-files-found: warn
           retention-days: 14
 
