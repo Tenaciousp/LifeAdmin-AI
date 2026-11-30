@@ -90,6 +90,17 @@ def restart_simulator(device):
     sim("bootstatus", device, "-b", timeout=300)
 
 
+def boot_simulator(device):
+    # Recover one cold-boot timeout before installation, seeding or UI tests.
+    # Keep the existing boot deadline and restart the same disposable OS.
+    sim("boot", device)
+    try:
+        sim("bootstatus", device, "-b", timeout=300)
+    except subprocess.TimeoutExpired:
+        print("Initial simulator boot timed out; restarting the disposable OS once.", flush=True)
+        restart_simulator(device)
+
+
 def prepare_bill_photo(device, photo_fixture):
     # Photos sometimes stalls on the first launch after simulator migration.
     # Retry only that startup timeout, once, before any customer UI tests.
@@ -357,8 +368,7 @@ def main():
     device = sim("create", "LifeAdmin CI smoke", selected["identifier"], runtime["identifier"])
     bundle = "uk.co.tenaciouspl.lifeadmin"
     try:
-        sim("boot", device)
-        sim("bootstatus", device, "-b", timeout=300)
+        boot_simulator(device)
         # First boot can still be finishing iOS data migration after bootstatus succeeds.
         sim("install", device, str(app.resolve()), timeout=300)
         from capture_apple_network import capture_network

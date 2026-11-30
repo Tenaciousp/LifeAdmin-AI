@@ -11,7 +11,7 @@ from pathlib import Path
 import struct
 import subprocess
 
-from smoke_apple_simulator import run_ui_test, select_ios_runtime, sim
+from smoke_apple_simulator import boot_simulator, run_ui_test, select_ios_runtime, sim
 from smoke_apple_upgrade import BUNDLE, package_identity
 
 TARGETS = {
@@ -67,8 +67,7 @@ def main():
     result = evidence / "store-screenshots.xcresult"
     attachments = evidence / "store-attachments"
     try:
-        sim("boot", device)
-        sim("bootstatus", device, "-b", timeout=300)
+        boot_simulator(device)
         # Capture the real status bar. Cosmetic clock overrides have stalled
         # simctl before app launch and are not required for native previews.
         sim("install", device, str(app.resolve()), timeout=300)

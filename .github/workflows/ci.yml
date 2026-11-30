@@ -289,8 +289,8 @@ jobs:
     if: ${{ github.event.repository.private == false }}
     # Use the standard Intel pool after arm64 capacity cancelled queued checks.
     runs-on: macos-26-intel
-    # Keep the two-build acceptance separate from the full simulator journey.
-    timeout-minutes: 45
+    # Budget for two Intel builds plus bounded cold-boot recovery and evidence export.
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
@@ -519,7 +519,8 @@ jobs:
     if: ${{ github.event.repository.private == false }}
     # Use the standard Intel pool after arm64 capacity cancelled queued checks.
     runs-on: macos-26-intel
-    timeout-minutes: 40
+    # Budget for Intel package preparation, bounded boot recovery and preview capture.
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
