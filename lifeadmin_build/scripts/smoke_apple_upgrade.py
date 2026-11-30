@@ -21,6 +21,33 @@ BASELINE = "3149925df7f9ed74da651214fd43e695b3a08238"
 BUNDLE = "uk.co.tenaciouspl.lifeadmin"
 
 
+def restart_before_baseline(device):
+    try:
+        restart_simulator(device)
+        return
+    except subprocess.TimeoutExpired as error:
+        command = error.cmd or []
+        if not any(str(part) == "shutdown" for part in command):
+            raise
+
+    # On the iPhone simulator, simctl shutdown has intermittently timed out
+    # while the already booted device remained usable. Confirm its state and
+    # boot status before continuing; never skip a failed boot or a test failure.
+    devices = json.loads(sim("list", "devices", "--json", timeout=30))["devices"]
+    state = next(
+        (entry["state"] for group in devices.values() for entry in group
+         if entry.get("udid") == device),
+        None,
+    )
+    print("simctl shutdown timed out before baseline; simulator state is " +
+          str(state) + ".", flush=True)
+    if state == "Shutdown":
+        sim("boot", device)
+    elif state not in ("Booted", "Booting"):
+        raise RuntimeError("Simulator did not reach a recoverable state after shutdown timeout")
+    sim("bootstatus", device, "-b", timeout=300)
+
+
 def package_identity(app):
     info = plistlib.loads((app / "Info.plist").read_bytes())
     if info["CFBundleIdentifier"] != BUNDLE:
@@ -67,7 +94,7 @@ def main():
         # A fresh simulator can stall its first XCTest app launch on either
         # device family. Complete initial boot migration before the baseline
         # creates any records; this never uninstalls or reseeds app data.
-        restart_simulator(device)
+        restart_before_baseline(device)
         method, label, root = cases[0]
         with chdir(root):
             run_ui_test(device, evidence, method, label + ".log", str(evidence / (label + ".xcresult")))
