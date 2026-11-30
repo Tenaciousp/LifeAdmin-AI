@@ -135,13 +135,29 @@ const assert = require('node:assert/strict');
     await button('Save reviewed result').click();
     const resultHeading = page.getByRole('heading', {name:'Network QA synthetic bill · Plan',exact:true,level:2});
     await resultHeading.waitFor();
+    const emailOpen = button('Open email app');
+    await button('Edit message').click();
+    assert.equal(await emailOpen.isDisabled(), true, 'Do not open an older saved message while edits are pending');
+    const emailBody = page.getByLabel('Message body',{exact:true});
+    const originalBody = await emailBody.inputValue();
+    const longBody = '£'.repeat(700);
+    await emailBody.fill(longBody);
+    await button('Save message').click();
+    await emailOpen.click();
+    await page.getByRole('alert').filter({hasText:'This message is too long for an email link.'}).waitFor();
+    await button('Edit message').click();
+    assert.equal(await emailBody.inputValue(), longBody, 'Blocked email opening must retain the complete saved text');
+    await emailBody.fill(originalBody);
+    await button('Save message').click();
+    assert.equal(await emailOpen.isEnabled(), true);
+    await page.getByRole('alert').filter({hasText:'This message is too long for an email link.'}).waitFor({state:'hidden'});
     for (const width of [320,375,768,1024]) {
       await page.setViewportSize({width,height:1024});
       for (const scale of [1,2]) {
         await page.evaluate(scale => {document.documentElement.style.fontSize = `${16*scale}px`;},scale);
         const title = await page.locator('#saved-plans li h3').filter({hasText:'Network QA synthetic bill'}).boundingBox();
         assert(title && title.width >= Math.min(180,width*0.4),`Saved plan title is squeezed at ${width}px / ${scale*100}% text`);
-        const controls=await Promise.all([button('Copy plan'),button('Copy message'),page.getByRole('link',{name:'Open email app',exact:true})].map(control=>control.boundingBox()));
+        const controls=await Promise.all([button('Copy plan'),button('Copy message'),emailOpen].map(control=>control.boundingBox()));
         for(let i=0;i<controls.length;i++) {
           const current=controls[i], previous=controls[i-1];
           assert(current && current.x >= -1 && current.x + current.width <= width + 1,'Plan actions must be visible and not clipped');

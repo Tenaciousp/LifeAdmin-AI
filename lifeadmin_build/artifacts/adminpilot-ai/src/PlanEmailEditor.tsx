@@ -1,4 +1,5 @@
-import { copyDeviceText, openExternalDeviceUrl } from "./lib/offline/device-files.mjs";
+import EmailDraftButton from "./EmailDraftButton";
+import { copyDeviceText } from "./lib/offline/device-files.mjs";
 
 import { locateEmail, replaceEmail } from "./lib/offline/plan-email.mjs";
 
@@ -52,11 +53,6 @@ export default function PlanEmailEditor({ plan, provider, onChange, onStatus, on
         .then(() => onStatus("Edited email copied. Review before sending."))
         .catch(() => onError("Unable to copy the email. Select the text and copy manually."));
     }}>Copy edited provider email</button>
-    <button type="button" className={button + " ml-2 mt-3"} onClick={() => {
-      if (!section.subject.trim() || !section.message.trim()) { onError("Add an email subject and message before opening your email app."); return; }
-      onStatus("Opening your email app. Check the recipient and wording before sending.");
-      void openExternalDeviceUrl(`mailto:?subject=${encodeURIComponent(section.subject)}&body=${encodeURIComponent(section.message)}`)
-        .catch(() => onError("Email could not be opened. Copy the message into your provider's email or website form."));
-    }}>Open in email app</button>
+    <EmailDraftButton className={button + " ml-2 mt-3"} subject={section.subject} body={section.message} onStatus={onStatus} />
   </section>;
 }
