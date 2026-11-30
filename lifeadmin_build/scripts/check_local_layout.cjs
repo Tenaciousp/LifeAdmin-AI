@@ -149,6 +149,10 @@ const assert = require('node:assert/strict');
     assert.equal(await emailBody.inputValue(), longBody, 'Blocked email opening must retain the complete saved text');
     await emailBody.fill(originalBody);
     await button('Save message').click();
+    await page.waitForFunction(() => {
+      const control = [...document.querySelectorAll('button')].find(item => item.textContent.trim() === 'Open email app');
+      return Boolean(control && !control.disabled);
+    });
     assert.equal(await emailOpen.isEnabled(), true);
     await page.getByRole('alert').filter({hasText:'This message is too long for an email link.'}).waitFor({state:'hidden'});
     for (const width of [320,375,768,1024]) {
