@@ -973,7 +973,16 @@ final class LifeAdminUITests: XCTestCase {
         choose.tap()
         selectSyntheticBillPhoto()
         XCTAssertTrue(review.waitForExistence(timeout: 60))
-        let confirmed = app.checkBoxes["I checked these values against my bill. This is a monthly bill in GBP."]
+        XCTAssertFalse(apply.isEnabled, "Reopened review still requires explicit confirmation")
+        let confirmationLabel = "I checked these values against my bill. This is a monthly bill in GBP."
+        // Tap the visible HTML label, as a customer would, without requiring
+        // WebKit to map its checkbox to XCTest's platform-specific CheckBox type.
+        let confirmed = app.staticTexts[confirmationLabel]
+        if !confirmed.waitForExistence(timeout: 10) {
+            let matches = app.descendants(matching: .any)
+                .matching(NSPredicate(format: "label == %@", confirmationLabel))
+            print("Bill review consent accessibility matches: \(matches.debugDescription)")
+        }
         reveal(confirmed)
         confirmed.tap()
         reveal(apply)
