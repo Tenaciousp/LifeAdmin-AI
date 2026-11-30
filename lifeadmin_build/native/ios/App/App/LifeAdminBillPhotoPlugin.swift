@@ -11,7 +11,7 @@ import Capacitor
 public class LifeAdminBillPhotoPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControllerDelegate, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
     public let identifier = "LifeAdminBillPhotoPlugin"
     public let jsName = "LifeAdminBillPhoto"
-    public let pluginMethods = [CAPPluginMethod(name: "readBillPhoto", returnType: CAPPluginReturnPromise)]
+    public let pluginMethods: [CAPPluginMethod] = [CAPPluginMethod(name: "readBillPhoto", returnType: CAPPluginReturnPromise)]
     private var pending: CAPPluginCall?
     private var token: UUID?
 
