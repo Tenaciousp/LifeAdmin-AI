@@ -185,7 +185,8 @@ jobs:
     name: Apple simulator (${{ matrix.device-family }})
     # Standard hosted runners are free for public repositories; skip if that changes.
     if: ${{ github.event.repository.private == false }}
-    runs-on: macos-26
+    # Use the standard Intel pool after arm64 capacity cancelled queued checks.
+    runs-on: macos-26-intel
     # Full interactive acceptance plus post-test XCTest and simulator evidence export.
     timeout-minutes: 90
     strategy:
@@ -285,7 +286,8 @@ jobs:
     name: Apple upgrade (${{ matrix.device-family }})
     # Standard hosted runners are free for public repositories; skip if that changes.
     if: ${{ github.event.repository.private == false }}
-    runs-on: macos-26
+    # Use the standard Intel pool after arm64 capacity cancelled queued checks.
+    runs-on: macos-26-intel
     # Keep the two-build acceptance separate from the full simulator journey.
     timeout-minutes: 45
     strategy:
@@ -514,7 +516,8 @@ jobs:
   store-screenshots:
     name: Store previews (${{ matrix.device-family }})
     if: ${{ github.event.repository.private == false }}
-    runs-on: macos-26
+    # Use the standard Intel pool after arm64 capacity cancelled queued checks.
+    runs-on: macos-26-intel
     timeout-minutes: 40
     strategy:
       fail-fast: false
