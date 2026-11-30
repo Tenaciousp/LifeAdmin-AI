@@ -348,18 +348,16 @@ def main():
         if args.ui_tests:
             with capture_network("preflight"):
                 fixture = prepare_accessibility_fixture(device, bundle, evidence, fixture_text)
+                photo_fixture = Path(os.environ["RUNNER_TEMP"]) / "homeadmin-synthetic-bill.png"
+                if not photo_fixture.is_file():
+                    raise RuntimeError("Synthetic bill photo fixture is missing")
+                sim("addmedia", device, str(photo_fixture))
                 run_ui_test(device, evidence, "testAppleAccessibilityAuditOnBillsAndPlan",
                             "accessibility-ui-tests.log", str(evidence / "accessibility.xcresult"))
                 accessibility = verify_device_records(device, bundle, fixture)
                 accessibility["sampled_screen_accessibility_audits_passed"] = True
                 accessibility["scope"] = f"Synthetic seeded fixture on disposable {args.device_family} simulator; manual assistive-technology acceptance outstanding"
                 (evidence / "accessibility.json").write_text(json.dumps(accessibility, indent=2) + "\n")
-                photo_fixture = Path(os.environ["RUNNER_TEMP"]) / "homeadmin-synthetic-bill.png"
-                if not photo_fixture.is_file():
-                    raise RuntimeError("Synthetic bill photo fixture is missing")
-                sim("addmedia", device, str(photo_fixture))
-                run_ui_test(device, evidence, "testBillPhotoReviewAndCancellation",
-                            "bill-photo-ui-tests.log", str(evidence / "bill-photo.xcresult"))
                 verify_device_records(device, bundle, fixture)
                 (evidence / "bill-photo.json").write_text(json.dumps({
                     "photo_picker_cancelled_without_changes": True,

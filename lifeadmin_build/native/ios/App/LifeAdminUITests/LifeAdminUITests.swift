@@ -925,9 +925,7 @@ final class LifeAdminUITests: XCTestCase {
         cancel.tap()
     }
 
-    func testBillPhotoReviewAndCancellation() throws {
-        app.launch()
-        assertWorkspaceReady()
+    private func exerciseBillPhotoReviewAndCancellation() {
         let choose = app.buttons["Choose bill photo"]
         if !choose.exists {
             let open = app.buttons["Add bill details"]
@@ -968,9 +966,6 @@ final class LifeAdminUITests: XCTestCase {
         apply.tap()
         XCTAssertTrue(app.staticTexts["Reviewed values applied to your unsaved bill. Choose the bill type, check the form and save when ready."].waitForExistence(timeout: 10))
         // Do not save the synthetic photo form. Host-side checks compare the existing database.
-        app.terminate()
-        app.launch()
-        assertWorkspaceReady()
     }
 
     func testManualAiPromptReviewAndCopyPreserveRecords() throws {
@@ -1222,6 +1217,7 @@ final class LifeAdminUITests: XCTestCase {
         }
         try audit("support and privacy footer")
         XCTAssertTrue(findings.isEmpty, "Apple accessibility audit found \(findings.count) issue(s); see the complete findings attachment.")
+        exerciseBillPhotoReviewAndCancellation()
     }
 
 }

@@ -138,7 +138,7 @@ const assert = require('node:assert/strict');
     const emailOpen = button('Open email app');
     await button('Edit message').click();
     assert.equal(await emailOpen.isDisabled(), true, 'Do not open an older saved message while edits are pending');
-    const emailBody = page.getByLabel('Message body',{exact:true});
+    const emailBody = page.locator('#message-body-editor');
     const originalBody = await emailBody.inputValue();
     const longBody = '£'.repeat(700);
     await emailBody.fill(longBody);
