@@ -1,6 +1,8 @@
+import subprocess
 import unittest
+from unittest.mock import call, patch
 
-from smoke_apple_simulator import select_ios_runtime
+from smoke_apple_simulator import prepare_bill_photo, select_ios_runtime
 
 
 def runtime(version, available=True, identifier=None):
@@ -35,6 +37,44 @@ class AppleSimulatorRuntimeTests(unittest.TestCase):
     def test_reports_missing_ios_runtimes(self):
         with self.assertRaisesRegex(RuntimeError, "No available iOS simulator runtime"):
             select_ios_runtime([runtime("27.0", False)])
+
+
+class AppleSimulatorPhotosTests(unittest.TestCase):
+    @patch("smoke_apple_simulator.sim")
+    def test_photo_import_recovers_one_cold_start_timeout_without_erasing_records(self, sim):
+        sim.side_effect = [subprocess.TimeoutExpired("launch", 120), "", "", "", "", "", ""]
+        prepare_bill_photo("disposable-device", "synthetic-bill.png")
+        self.assertEqual(sim.call_args_list, [
+            call("launch", "disposable-device", "com.apple.mobileslideshow", timeout=120),
+            call("shutdown", "disposable-device", timeout=120),
+            call("boot", "disposable-device"),
+            call("bootstatus", "disposable-device", "-b", timeout=300),
+            call("launch", "disposable-device", "com.apple.mobileslideshow", timeout=120),
+            call("addmedia", "disposable-device", "synthetic-bill.png"),
+            call("terminate", "disposable-device", "com.apple.mobileslideshow"),
+        ])
+
+    @patch("smoke_apple_simulator.sim")
+    def test_repeated_startup_timeout_is_fatal_before_import(self, sim):
+        timeout = subprocess.TimeoutExpired("launch", 120)
+        sim.side_effect = [timeout, "", "", "", timeout]
+        with self.assertRaises(subprocess.TimeoutExpired):
+            prepare_bill_photo("device", "bill.png")
+        self.assertFalse(any(args.args[0] == "addmedia" for args in sim.call_args_list))
+
+    @patch("smoke_apple_simulator.sim")
+    def test_launch_errors_are_not_retried(self, sim):
+        sim.side_effect = subprocess.CalledProcessError(1, "launch")
+        with self.assertRaises(subprocess.CalledProcessError):
+            prepare_bill_photo("device", "bill.png")
+        self.assertEqual(sim.call_count, 1)
+
+    @patch("smoke_apple_simulator.sim")
+    def test_import_timeout_does_not_restart_or_retry(self, sim):
+        sim.side_effect = ["", subprocess.TimeoutExpired("addmedia", 60)]
+        with self.assertRaises(subprocess.TimeoutExpired):
+            prepare_bill_photo("device", "bill.png")
+        self.assertEqual(sim.call_count, 2)
 
 
 if __name__ == "__main__":

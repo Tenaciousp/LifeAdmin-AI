@@ -90,6 +90,24 @@ def restart_simulator(device):
     sim("bootstatus", device, "-b", timeout=300)
 
 
+def prepare_bill_photo(device, photo_fixture):
+    # Photos sometimes stalls on the first launch after simulator migration.
+    # Retry only that startup timeout, once, before any customer UI tests.
+    # Restart the same disposable device without erasing its seeded records.
+    for attempt in range(2):
+        try:
+            sim("launch", device, "com.apple.mobileslideshow", timeout=120)
+            break
+        except subprocess.TimeoutExpired:
+            if attempt == 1:
+                raise
+            print("Photos startup timed out; restarting the disposable simulator once.", flush=True)
+            restart_simulator(device)
+    # Import errors and all later recognition/data assertions remain fatal.
+    sim("addmedia", device, str(photo_fixture))
+    sim("terminate", device, "com.apple.mobileslideshow")
+
+
 def create_invalid_backups(export_path):
     original = json.loads(export_path.read_text())
     folder = export_path.parent
@@ -351,11 +369,7 @@ def main():
                 photo_fixture = Path(os.environ["RUNNER_TEMP"]) / "homeadmin-synthetic-bill.png"
                 if not photo_fixture.is_file():
                     raise RuntimeError("Synthetic bill photo fixture is missing")
-                # Start Photos once before importing media. A fresh simulator can
-                # report boot-ready while its Photos library service is still cold.
-                sim("launch", device, "com.apple.mobileslideshow", timeout=120)
-                sim("addmedia", device, str(photo_fixture))
-                sim("terminate", device, "com.apple.mobileslideshow")
+                prepare_bill_photo(device, photo_fixture)
                 run_ui_test(device, evidence, "testAppleAccessibilityAuditOnBillsAndPlan",
                             "accessibility-ui-tests.log", str(evidence / "accessibility.xcresult"))
                 accessibility = verify_device_records(device, bundle, fixture)

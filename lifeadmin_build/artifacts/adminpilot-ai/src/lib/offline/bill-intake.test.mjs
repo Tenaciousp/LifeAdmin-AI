@@ -40,17 +40,21 @@ test('only confirmed safe fields reach local records, exported backups and AI pr
 test('review component edits reset consent, explicit confirmation applies only safe fields, cancel does not apply',()=>{
  const source=fs.readFileSync(new URL('../../BillPhotoReview.tsx',import.meta.url),'utf8');
  const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText;
- const exports={},states=[];let index=0,applied=[],cancelled=0;
- vm.runInNewContext(compiled,{exports,require:name=>name==='react'?{useState:initial=>{const i=index++;if(!(i in states))states[i]=initial;return [states[i],value=>{states[i]=value;}];}}:name.includes('bill-intake')?{confirmBillReview}:require(name)});
- const render=()=>{index=0;const tree=exports.default({candidates:fields,onApply:v=>applied.push(v),onCancel:()=>cancelled++});const nodes=[];const visit=n=>{if(Array.isArray(n))n.forEach(visit);else if(n?.props){nodes.push(n);visit(n.props.children);}};visit(tree);return nodes;};
- let nodes=render();nodes.find(n=>n.type==='form').props.onSubmit({preventDefault(){}});assert.equal(applied.length,0);
+ const exports={},states=[],effects=[],focusEvents=[];let index=0,applied=[],cancelled=0,mounted=false;
+ const heading={focus:()=>focusEvents.push('focus'),scrollIntoView:options=>focusEvents.push(options.block)};
+ vm.runInNewContext(compiled,{exports,document:{getElementById:id=>id==='bill-photo-review-heading'?heading:null},require:name=>name==='react'?{
+  useState:initial=>{const i=index++;if(!(i in states))states[i]=initial;return [states[i],value=>{states[i]=value;}];},
+  useEffect:effect=>{if(!mounted)effects.push(effect);}
+ }:name.includes('bill-intake')?{confirmBillReview}:require(name)});
+ const render=()=>{index=0;const tree=exports.default({candidates:fields,onApply:v=>applied.push(v),onCancel:()=>cancelled++});const nodes=[];const visit=n=>{if(Array.isArray(n))n.forEach(visit);else if(n?.props){nodes.push(n);visit(n.props.children);}};visit(tree);effects.splice(0).forEach(effect=>effect());mounted=true;return nodes;};
+ let nodes=render();assert.deepEqual(focusEvents,['focus','start']);nodes.find(n=>n.type==='form').props.onSubmit({preventDefault(){}});assert.equal(applied.length,0);
  nodes=render();nodes.find(n=>n.type==='input'&&n.props.type==='checkbox').props.onChange({target:{checked:true}});
  nodes=render();nodes.find(n=>n.type==='input'&&n.props.value==='89.00').props.onChange({target:{value:'88.00'}});
  nodes=render();assert.equal(nodes.find(n=>n.type==='input'&&n.props.type==='checkbox').props.checked,false);
  nodes.find(n=>n.type==='input'&&n.props.type==='checkbox').props.onChange({target:{checked:true}});
  nodes=render();nodes.find(n=>n.type==='form').props.onSubmit({preventDefault(){}});
  assert.equal(applied[0].amount,'88.00');assert.equal(Object.keys(applied[0]).length,6);
- nodes.find(n=>n.type==='button'&&n.props.type==='button').props.onClick();assert.equal(cancelled,1);assert.equal(applied.length,1);
+ nodes.find(n=>n.type==='button'&&n.props.type==='button').props.onClick();assert.equal(cancelled,1);assert.equal(applied.length,1);assert.deepEqual(focusEvents,['focus','start']);
 });
 
 test('confirmed review fills the unsaved form using the existing contract diary field and preserves unrelated edits',async()=>{
