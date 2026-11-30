@@ -7,6 +7,7 @@ class LifeAdminViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(LifeAdminStoragePlugin())
         bridge?.registerPluginInstance(LifeAdminFilesPlugin())
         bridge?.registerPluginInstance(LifeAdminCalendarPlugin())
+        bridge?.registerPluginInstance(LifeAdminBillPhotoPlugin())
         guard let webView else { return }
         // CAPBridgeViewController.viewDidLoad starts the first navigation.
         // This hook runs earlier, during loadView. Establish the final root

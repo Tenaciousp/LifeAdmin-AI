@@ -221,6 +221,11 @@ jobs:
           assert "iphonesimulator" in sdks, "iOS simulator SDK is required for simulator acceptance."
           PY
 
+      - name: Check bill photo extraction with a synthetic image
+        run: |
+          cat native/ios/App/App/BillPhotoFields.swift scripts/test_bill_photo.swift > "$RUNNER_TEMP/homeadmin-photo-test.swift"
+          swift "$RUNNER_TEMP/homeadmin-photo-test.swift"
+
       - name: Build and verify offline customer assets
         run: |
           npm ci

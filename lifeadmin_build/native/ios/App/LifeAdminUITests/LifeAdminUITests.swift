@@ -925,6 +925,54 @@ final class LifeAdminUITests: XCTestCase {
         cancel.tap()
     }
 
+    func testBillPhotoReviewAndCancellation() throws {
+        app.launch()
+        assertWorkspaceReady()
+        let choose = app.buttons["Choose bill photo"]
+        if !choose.exists {
+            let open = app.buttons["Add bill details"]
+            reveal(open)
+            open.tap()
+        }
+        reveal(choose)
+        choose.tap()
+        let cancelPicker = app.buttons["Cancel"].firstMatch
+        XCTAssertTrue(cancelPicker.waitForExistence(timeout: 15))
+        cancelPicker.tap()
+        XCTAssertTrue(app.staticTexts["Photo selection cancelled. Your bill details are unchanged."].waitForExistence(timeout: 10))
+        reveal(choose)
+        choose.tap()
+        let photo = app.collectionViews.cells.firstMatch
+        XCTAssertTrue(photo.waitForExistence(timeout: 20), "System photo picker should contain the synthetic bill")
+        photo.tap()
+        let review = app.staticTexts["Check the bill details"]
+        XCTAssertTrue(review.waitForExistence(timeout: 60), "Vision must return to bill review")
+        XCTAssertEqual(app.textFields["Provider"].value as? String, "Sky")
+        XCTAssertEqual(app.textFields["Monthly amount (GBP)"].value as? String, "89.00")
+        let apply = app.buttons["Apply reviewed details to bill form"]
+        XCTAssertFalse(apply.isEnabled, "Review requires explicit confirmation")
+        let cancelReview = app.buttons["Cancel and enter manually"]
+        reveal(cancelReview)
+        cancelReview.tap()
+        XCTAssertTrue(app.staticTexts["Review cancelled. Your bill form is unchanged."].waitForExistence(timeout: 10))
+        reveal(choose)
+        choose.tap()
+        XCTAssertTrue(photo.waitForExistence(timeout: 20))
+        photo.tap()
+        XCTAssertTrue(review.waitForExistence(timeout: 60))
+        let confirmed = app.checkBoxes["I checked these values against my bill. This is a monthly bill in GBP."]
+        reveal(confirmed)
+        confirmed.tap()
+        reveal(apply)
+        XCTAssertTrue(apply.isEnabled)
+        apply.tap()
+        XCTAssertTrue(app.staticTexts["Reviewed values applied to your unsaved bill. Choose the bill type, check the form and save when ready."].waitForExistence(timeout: 10))
+        // Do not save the synthetic photo form. Host-side checks compare the existing database.
+        app.terminate()
+        app.launch()
+        assertWorkspaceReady()
+    }
+
     func testManualAiPromptReviewAndCopyPreserveRecords() throws {
         app.launch()
         assertWorkspaceReady()

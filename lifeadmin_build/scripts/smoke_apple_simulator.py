@@ -4,6 +4,7 @@ Screenshots require human review. This is not household-data or device acceptanc
 """
 import argparse
 import json
+import os
 import selectors
 import signal
 import sqlite3
@@ -353,6 +354,19 @@ def main():
                 accessibility["sampled_screen_accessibility_audits_passed"] = True
                 accessibility["scope"] = f"Synthetic seeded fixture on disposable {args.device_family} simulator; manual assistive-technology acceptance outstanding"
                 (evidence / "accessibility.json").write_text(json.dumps(accessibility, indent=2) + "\n")
+                photo_fixture = Path(os.environ["RUNNER_TEMP"]) / "homeadmin-synthetic-bill.png"
+                if not photo_fixture.is_file():
+                    raise RuntimeError("Synthetic bill photo fixture is missing")
+                sim("addmedia", device, str(photo_fixture))
+                run_ui_test(device, evidence, "testBillPhotoReviewAndCancellation",
+                            "bill-photo-ui-tests.log", str(evidence / "bill-photo.xcresult"))
+                verify_device_records(device, bundle, fixture)
+                (evidence / "bill-photo.json").write_text(json.dumps({
+                    "photo_picker_cancelled_without_changes": True,
+                    "vision_fields_reviewed_and_applied_to_unsaved_form": True,
+                    "saved_records_unchanged": True,
+                    "scope": "Synthetic image in disposable simulator; physical camera acceptance outstanding",
+                }, indent=2) + "\n")
                 # Reset after the audit; the backup journey must still start empty.
                 sim("uninstall", device, bundle, timeout=120)
                 sim("install", device, str(app.resolve()), timeout=120)

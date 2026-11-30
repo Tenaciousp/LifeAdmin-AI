@@ -8,6 +8,25 @@ test('prepared questions use selected facts and exclude identifiers/free text/dr
   assert.doesNotMatch(prompt, /PRIVATE/); assert.deepEqual(plan, before);
   assert.equal(promptFields(plan).find(x => x.key === 'account_reference').selected, false);
 });
+test('bill picker metadata uses readable labels in review and selected AI facts', () => {
+  const saved = { category_id: 'subscriptions_memberships', known_details: {
+    provider: 'Example Streaming', bill_group_id: 'subscriptions', bill_type_id: 'video_music',
+  } };
+  const before = structuredClone(saved);
+  const fields = promptFields(saved);
+  assert.deepEqual(fields.filter(x => x.key.startsWith('bill_')), [
+    { key: 'bill_group_id', label: 'Bill category', value: 'Subscriptions and memberships', selected: false },
+    { key: 'bill_type_id', label: 'Bill type', value: 'Video / music', selected: false },
+  ]);
+  const prompt = taskAiPrompt(saved, { fieldKeys: ['bill_group_id', 'bill_type_id'] });
+  assert.match(prompt, /Bill category: Subscriptions and memberships/);
+  assert.match(prompt, /Bill type: Video \/ music/);
+  assert.doesNotMatch(prompt, /bill group id|bill type id|video_music/);
+  assert.deepEqual(saved, before);
+  const unknown = { known_details: { bill_group_id: 'retired_group', bill_type_id: 'retired_type' } };
+  assert.deepEqual(promptFields(unknown), []);
+  assert.throws(() => taskAiPrompt(unknown, { fieldKeys: ['bill_type_id'] }), /Choose details/);
+});
 test('explicit detail and draft choices are honoured without adding unselected facts', () => {
   const prompt = taskAiPrompt(plan, { action: 'letter', fieldKeys: ['account_reference'], includeDraft: true });
   assert.match(prompt, /PRIVATE-REF-7319/); assert.match(prompt, /PRIVATE LETTER/);

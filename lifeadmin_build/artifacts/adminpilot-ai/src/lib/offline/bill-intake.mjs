@@ -14,7 +14,7 @@ export function intakeDate(value) {
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0,10) === iso ? iso : '';
 }
 const amount = value => typeof value === 'string' && /^(?:0|[1-9]\d{0,6})(?:\.\d{1,2})?$/.test(value.trim()) ? Number(value).toFixed(2) : '';
-const provider = value => typeof value === 'string' && /^[A-Za-z][A-Za-z &.'()-]{1,79}$/.test(value.trim()) && !/account|reference|password|address|email/i.test(value) ? value.trim() : '';
+const provider = value => typeof value === 'string' && /^[A-Za-z][A-Za-z0-9 &.'()-]{1,79}$/.test(value.trim()) && !/account|reference|password|address|email/i.test(value) ? value.trim() : '';
 const blank = () => ({provider:'', amount:'', contract_end_date:'', one_off_fee:''});
 export function mapBillText(result) {
   if (result?.status !== 'recognized' || typeof result.text !== 'string' || !result.text.trim() || result.text.length > 20000) return {status:'manual', fields:blank(), issues:['Enter the bill manually.']};
@@ -39,7 +39,7 @@ export function mapBillText(result) {
 export function confirmBillReview(fields, confirmed) {
   if (confirmed !== true) throw new Error('Confirm the reviewed values before applying them.');
   const safe = {provider:provider(fields?.provider), amount:amount(fields?.amount), contract_end_date:intakeDate(fields?.contract_end_date), one_off_fee:amount(fields?.one_off_fee)};
-  if (!safe.provider || !safe.amount || !safe.contract_end_date || !safe.one_off_fee) throw new Error('Check the provider, monthly amount, end date and separate one-off fee. Enter 0 for no fee.');
+  if (!safe.provider || !safe.amount || (fields?.contract_end_date && !safe.contract_end_date) || (fields?.one_off_fee && !safe.one_off_fee)) throw new Error('Check the provider and monthly amount. Correct any date or separate fee, or leave unknown values blank.');
   return {...safe, currency:'GBP', billing_frequency:'Monthly'};
 }
 
@@ -47,5 +47,19 @@ export function confirmBillReview(fields, confirmed) {
 export function applyReviewedBill(existing, fields, confirmed) {
   const safe = confirmBillReview(fields, confirmed);
   return {...existing, provider:safe.provider, amount:safe.amount, currency:safe.currency,
-    billing_frequency:safe.billing_frequency, contract_expiry:safe.contract_end_date, one_off_fee:safe.one_off_fee};
+    billing_frequency:safe.billing_frequency,
+    ...(safe.contract_end_date ? {contract_expiry:safe.contract_end_date} : {}),
+    ...(safe.one_off_fee ? {one_off_fee:safe.one_off_fee} : {})};
+}
+
+// Native OCR supplies candidates only, never a photo or its raw text. Validate again at the UI boundary.
+export async function readBillPhoto(bridge, source) {
+  if (!['photos','camera'].includes(source)) throw new Error('Choose Photos or Camera.');
+  const result = await bridge.readBillPhoto({source});
+  if (result?.status === 'cancelled') return {status:'cancelled', fields:blank()};
+  if (result?.status === 'denied') throw new Error('Camera access is off. Choose a bill photo instead, or allow camera access in Settings.');
+  if (result?.status === 'unavailable') throw new Error('A camera is unavailable here. Choose a bill photo instead.');
+  if (result?.status !== 'recognized') throw new Error('The photo could not be read. Try a clear, well-lit photo or enter the bill manually.');
+  const f = result.fields;
+  return {status:'review', fields:{provider:provider(f?.provider),amount:amount(f?.amount),contract_end_date:intakeDate(f?.contract_end_date),one_off_fee:amount(f?.one_off_fee)}};
 }

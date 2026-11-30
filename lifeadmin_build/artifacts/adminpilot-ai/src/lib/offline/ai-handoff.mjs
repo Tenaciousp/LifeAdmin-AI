@@ -1,5 +1,6 @@
 import { catalog } from "./domain.mjs";
 import { diaryDates } from "./diary.mjs";
+import { billGroups } from "./bill-picker.mjs";
 
 export const aiServices = [
   { id: "copilot", name: "Copilot (Microsoft, free option)", url: "https://copilot.microsoft.com/" },
@@ -30,6 +31,12 @@ export function actionsFor(plan) {
 }
 const labels = new Map(catalog().categories.flatMap(x => x.fields).concat(catalog().goals.flatMap(x => x.fields)).map(x => [x.id, x.label]));
 for (const field of diaryDates) labels.set(field.id, field.label);
+labels.set("bill_group_id", "Bill category");
+labels.set("bill_type_id", "Bill type");
+const pickerLabels = new Map([
+  ["bill_group_id", new Map(billGroups.map(group => [group.id, group.label]))],
+  ["bill_type_id", new Map(billGroups.flatMap(group => group.types.map(type => [type.id, type.label])))],
+]);
 for (const [id, label] of [["country", "Country / region"], ["country_name", "Country or territory"], ["currency", "Bill currency"], ["service_type", "Service type"], ["local_area", "State / province / municipality"]]) labels.set(id, label);
 const defaultFields = new Set([...diaryDates.map(x => x.id),"provider", "amount", "billing_frequency", "water_region", "billing_basis", "water_services", "reading_basis", "water_usage", "bill_period", "date", "next_payment_date", "minimum_term_end", "new_quote", "tariff", "utility_type", "annual_usage", "unit_rate", "standing_charge", "exit_fee", "policy_type", "billing_route", "auto_renewal"]);
 for (const id of ["country", "country_name", "currency", "service_type", "local_area"]) defaultFields.add(id);
@@ -38,8 +45,10 @@ const preferenceKey = "lifeadmin-preferred-ai-v1";
 export function promptFields(plan) {
   return Object.entries(plan.known_details || {}).filter(([key, value]) =>
     !key.startsWith("diary_") && !["__proto__", "constructor", "prototype"].includes(key) && value != null && String(value).trim() &&
-    ["string", "number", "boolean"].includes(typeof value)).map(([key, value]) => ({
-      key, label: labels.get(key) || key.replaceAll("_", " "), value: String(value), selected: defaultFields.has(key),
+    ["string", "number", "boolean"].includes(typeof value) &&
+    (!pickerLabels.has(key) || pickerLabels.get(key).has(String(value)))).map(([key, value]) => ({
+      key, label: labels.get(key) || key.replaceAll("_", " "),
+      value: pickerLabels.get(key)?.get(String(value)) || String(value), selected: defaultFields.has(key),
     }));
 }
 export function preferredAi(storage) {

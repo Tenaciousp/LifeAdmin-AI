@@ -26,6 +26,8 @@
 <string>HomeAdmin uses calendar access to create and maintain the contract dates you enable. Your calendar provider might sync these entries.</string>
 <key>NSCalendarsFullAccessUsageDescription</key>
 <string>HomeAdmin needs calendar access to find, update and remove its own contract diary entries. It does not upload your calendar events.</string>
+<key>NSCameraUsageDescription</key>
+<string>HomeAdmin uses the camera only when you choose to photograph a bill. Bill text is read on your device; the photo is not uploaded or saved by HomeAdmin.</string>
 <key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>

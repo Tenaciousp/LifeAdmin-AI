@@ -29,3 +29,23 @@ export function savedPlanEmail(plan) {
   const email = locateEmail(String(plan.content || ""));
   return email ? { subject: email.subject, body: email.message, kind: "provider" } : null;
 }
+
+export function emailDraftUrl({ subject, body }) {
+  if (typeof subject !== "string" || !subject.trim() || typeof body !== "string" || !body.trim()) {
+    throw new Error("Add an email subject and message before opening your email app.");
+  }
+  if (/[\r\n]/.test(subject)) throw new Error("Use one line for the email subject.");
+  // Mail composers expect CRLF; the saved message keeps its original text.
+  const emailBody = body.replace(/\r\n?|\n/g, "\r\n");
+  const url = `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(emailBody)}`;
+  if (new TextEncoder().encode(url).length > 4096) {
+    throw new Error("This message is too long for an email link. Copy the full message into your email app or provider website.");
+  }
+  return url;
+}
+
+export async function openEmailDraft(draft, openUrl) {
+  const url = emailDraftUrl(draft);
+  try { await openUrl(url); }
+  catch { throw new Error("Email did not open. Copy the full message into your email app or provider website."); }
+}
