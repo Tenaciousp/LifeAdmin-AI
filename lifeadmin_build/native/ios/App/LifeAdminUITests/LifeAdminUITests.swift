@@ -935,8 +935,12 @@ final class LifeAdminUITests: XCTestCase {
             .firstMatch
         XCTAssertTrue(photo.waitForExistence(timeout: 20),
                       "System photo picker should contain the synthetic bill thumbnail")
-        XCTAssertTrue(photo.isHittable, "Synthetic bill thumbnail must be reachable")
-        photo.tap()
+        XCTAssertTrue(app.frame.contains(photo.frame),
+                      "Synthetic bill thumbnail must be visible in the picker")
+        // PHPicker exposes the thumbnail as an image but marks it non-hittable
+        // inside its private-access gallery wrapper on iPadOS. Tap its observed
+        // visible center and retain the downstream OCR/review assertions.
+        photo.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
     }
 
     private func exerciseBillPhotoReviewAndCancellation() {
