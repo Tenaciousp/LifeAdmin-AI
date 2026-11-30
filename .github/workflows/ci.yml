@@ -439,12 +439,29 @@ jobs:
       - name: Archive unsigned iPhone and iPad package
         working-directory: lifeadmin_build/native
         run: |
-          xcodebuild -project ios/App/App.xcodeproj -scheme App \
-            -configuration Release -sdk iphoneos \
-            -destination 'generic/platform=iOS' \
-            -archivePath build-ios-device.xcarchive \
-            -resultBundlePath build-ios-device.xcresult \
-            CODE_SIGNING_ALLOWED=NO archive 2>&1 | tee apple-device-build.log
+          # Retry only the observed HTTP 618 release download failure.
+          for attempt in 1 2; do
+            set +e
+            xcodebuild -project ios/App/App.xcodeproj -scheme App \
+              -configuration Release -sdk iphoneos \
+              -destination 'generic/platform=iOS' \
+              -archivePath "build-ios-device-attempt-${attempt}.xcarchive" \
+              -resultBundlePath "build-ios-device-attempt-${attempt}.xcresult" \
+              CODE_SIGNING_ALLOWED=NO archive 2>&1 | tee "apple-device-build-attempt-${attempt}.log"
+            result=${PIPESTATUS[0]}
+            set -e
+            cp "apple-device-build-attempt-${attempt}.log" apple-device-build.log
+            if [ "$result" -eq 0 ]; then
+              mv "build-ios-device-attempt-${attempt}.xcarchive" build-ios-device.xcarchive
+              mv "build-ios-device-attempt-${attempt}.xcresult" build-ios-device.xcresult
+              exit 0
+            fi
+            if [ "$attempt" -eq 2 ] || ! grep -Eq 'failed downloading.*badResponseStatusCode\(618\)' apple-device-build.log; then
+              exit "$result"
+            fi
+            echo "GitHub release download returned HTTP 618; retrying once."
+            sleep 15
+          done
 
       - name: Verify device archive identity and platform
         working-directory: lifeadmin_build/native
@@ -483,7 +500,8 @@ jobs:
           path: |
             lifeadmin_build/native/build-ios-device.xcarchive/
             lifeadmin_build/native/build-ios-device.xcresult/
-            lifeadmin_build/native/apple-device-build.log
+            lifeadmin_build/native/apple-device-build*.log
+            lifeadmin_build/native/build-ios-device-attempt-*.xcresult/
             lifeadmin_build/native/unsigned-device-archive.json
           if-no-files-found: warn
           retention-days: 14
