@@ -6,9 +6,10 @@ on:
   pull_request:
     branches: [main]
 
-# Keep only the latest candidate for this workflow and pull-request ref.
+# Older PR retries must not cancel a newer source revision.
+# Main pushes still share a cancellation group.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || 'branch' }}
   cancel-in-progress: true
 
 jobs:
