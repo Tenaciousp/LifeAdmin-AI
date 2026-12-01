@@ -13,7 +13,7 @@ import plistlib
 import subprocess
 
 from smoke_apple_simulator import (
-    restart_simulator, run_ui_test, select_ios_runtime, select_simulator_type, sim,
+    boot_simulator, restart_simulator, run_ui_test, select_ios_runtime, select_simulator_type, sim,
     verify_device_records, verify_export_staging_removed,
 )
 
@@ -89,8 +89,7 @@ def main():
         ("testMessageEditingCancelSaveAndRestart", "candidate-backup", Path.cwd()),
     ]
     try:
-        sim("boot", device)
-        sim("bootstatus", device, "-b", timeout=300)
+        boot_simulator(device)
         # A fresh simulator can stall its first XCTest app launch on either
         # device family. Complete initial boot migration before the baseline
         # creates any records; this never uninstalls or reseeds app data.

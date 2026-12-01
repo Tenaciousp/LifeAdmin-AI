@@ -40,17 +40,21 @@ test('only confirmed safe fields reach local records, exported backups and AI pr
 test('review component edits reset consent, explicit confirmation applies only safe fields, cancel does not apply',()=>{
  const source=fs.readFileSync(new URL('../../BillPhotoReview.tsx',import.meta.url),'utf8');
  const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText;
- const exports={},states=[];let index=0,applied=[],cancelled=0;
- vm.runInNewContext(compiled,{exports,require:name=>name==='react'?{useState:initial=>{const i=index++;if(!(i in states))states[i]=initial;return [states[i],value=>{states[i]=value;}];}}:name.includes('bill-intake')?{confirmBillReview}:require(name)});
- const render=()=>{index=0;const tree=exports.default({candidates:fields,onApply:v=>applied.push(v),onCancel:()=>cancelled++});const nodes=[];const visit=n=>{if(Array.isArray(n))n.forEach(visit);else if(n?.props){nodes.push(n);visit(n.props.children);}};visit(tree);return nodes;};
- let nodes=render();nodes.find(n=>n.type==='form').props.onSubmit({preventDefault(){}});assert.equal(applied.length,0);
+ const exports={},states=[],effects=[],focusEvents=[];let index=0,applied=[],cancelled=0,mounted=false;
+ const heading={focus:()=>focusEvents.push('focus'),scrollIntoView:options=>focusEvents.push(options.block)};
+ vm.runInNewContext(compiled,{exports,document:{getElementById:id=>id==='bill-photo-review-heading'?heading:null},require:name=>name==='react'?{
+  useState:initial=>{const i=index++;if(!(i in states))states[i]=initial;return [states[i],value=>{states[i]=value;}];},
+  useEffect:effect=>{if(!mounted)effects.push(effect);}
+ }:name.includes('bill-intake')?{confirmBillReview}:require(name)});
+ const render=()=>{index=0;const tree=exports.default({candidates:fields,onApply:v=>applied.push(v),onCancel:()=>cancelled++});const nodes=[];const visit=n=>{if(Array.isArray(n))n.forEach(visit);else if(n?.props){nodes.push(n);visit(n.props.children);}};visit(tree);effects.splice(0).forEach(effect=>effect());mounted=true;return nodes;};
+ let nodes=render();assert.deepEqual(focusEvents,['focus','start']);nodes.find(n=>n.type==='form').props.onSubmit({preventDefault(){}});assert.equal(applied.length,0);
  nodes=render();nodes.find(n=>n.type==='input'&&n.props.type==='checkbox').props.onChange({target:{checked:true}});
  nodes=render();nodes.find(n=>n.type==='input'&&n.props.value==='89.00').props.onChange({target:{value:'88.00'}});
  nodes=render();assert.equal(nodes.find(n=>n.type==='input'&&n.props.type==='checkbox').props.checked,false);
  nodes.find(n=>n.type==='input'&&n.props.type==='checkbox').props.onChange({target:{checked:true}});
  nodes=render();nodes.find(n=>n.type==='form').props.onSubmit({preventDefault(){}});
  assert.equal(applied[0].amount,'88.00');assert.equal(Object.keys(applied[0]).length,6);
- nodes.find(n=>n.type==='button'&&n.props.type==='button').props.onClick();assert.equal(cancelled,1);assert.equal(applied.length,1);
+ nodes.find(n=>n.type==='button'&&n.props.type==='button').props.onClick();assert.equal(cancelled,1);assert.equal(applied.length,1);assert.deepEqual(focusEvents,['focus','start']);
 });
 
 test('confirmed review fills the unsaved form using the existing contract diary field and preserves unrelated edits',async()=>{
@@ -65,4 +69,49 @@ test('confirmed review fills the unsaved form using the existing contract diary 
  assert.equal(next.custom,original.custom);assert.equal(next.renewal_date,original.renewal_date);
  assert.doesNotMatch(JSON.stringify(next),/FICTIONAL-12345|PRIVATE ADDRESS|raw_text|contract_end_date/);
  assert.deepEqual(original,before);
+});
+
+test('native photo bridge returns validated allowlisted candidates and never private source material',async()=>{
+ const {readBillPhoto}=await import('./bill-intake.mjs');
+ const bridge={readBillPhoto:async input=>{assert.deepEqual(input,{source:'photos'});return {status:'recognized',fields:{...fields,account_reference:'PRIVATE-123',raw_text:raw},text:raw,image:'PRIVATE-PHOTO'};}};
+ const result=await readBillPhoto(bridge,'photos');
+ assert.deepEqual(result,{status:'review',fields});
+ assert.doesNotMatch(JSON.stringify(result),/PRIVATE|FICTIONAL|image|raw_text|account_reference/);
+ const unsafe=await readBillPhoto({readBillPhoto:async()=>({status:'recognized',fields:{provider:'Account reference PRIVATE',amount:'89 or 99',contract_end_date:'2027-02-31',one_off_fee:'-2'}})},'camera');
+ assert.deepEqual(Object.values(unsafe.fields),['','','','']);
+});
+test('native cancellation and permission or recognition failures never apply to a bill',async()=>{
+ const {readBillPhoto}=await import('./bill-intake.mjs');
+ for(const status of ['denied','unavailable','unreadable']) await assert.rejects(readBillPhoto({readBillPhoto:async()=>({status,text:raw})},'photos'));
+ assert.equal((await readBillPhoto({readBillPhoto:async()=>({status:'cancelled',text:raw})},'photos')).status,'cancelled');
+ let calls=0;await assert.rejects(readBillPhoto({readBillPhoto:async()=>{calls++;}},'invalid'));assert.equal(calls,0);
+});
+test('missing optional date and fee remain unknown and do not erase existing form values',async()=>{
+ const {applyReviewedBill}=await import('./bill-intake.mjs');
+ const partial={provider:'Sky',amount:'89.00',contract_end_date:'',one_off_fee:''};
+ assert.equal(confirmBillReview(partial,true).one_off_fee,'');
+ const current={contract_expiry:'2027-01-31',one_off_fee:'5.00',notes:'Keep my notes'};
+ assert.deepEqual(applyReviewedBill(current,partial,true),{...current,provider:'Sky',amount:'89.00',currency:'GBP',billing_frequency:'Monthly'});
+ assert.throws(()=>confirmBillReview({...partial,contract_end_date:'2027-02-31'},true));
+});
+
+test('photo chooser presents review only after recognition, locks other bill actions and allows retry after cancel',async()=>{
+ const source=fs.readFileSync(new URL('../../BillPhotoIntake.tsx',import.meta.url),'utf8');
+ const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText;
+ const {readBillPhoto}=await import('./bill-intake.mjs');
+ const states=[],refs=[];let index=0,refIndex=0,reviews=[],locks=[],response={status:'cancelled'},calls=0;
+ const exports={};
+ vm.runInNewContext(compiled,{exports,require:name=>name==='react'?{
+  useState:initial=>{const i=index++;if(!(i in states))states[i]=initial;return [states[i],value=>{states[i]=value;}];},
+  useRef:initial=>{const i=refIndex++;if(!(i in refs))refs[i]={current:initial};return refs[i];}
+ }:name==='@capacitor/core'?{Capacitor:{getPlatform:()=> 'ios',isPluginAvailable:()=>true},registerPlugin:()=>({readBillPhoto:async()=>{calls++;return response;}})}:name.includes('bill-intake')?{readBillPhoto}:name.includes('Feedback')?{LoadingSpinner:()=>null}:require(name)});
+ const render=()=>{index=0;refIndex=0;const tree=exports.default({onReview:v=>reviews.push(v),onBusy:v=>locks.push(v)});const nodes=[];const visit=n=>{if(Array.isArray(n))n.forEach(visit);else if(n?.props){nodes.push(n);visit(n.props.children);}};visit(tree);return nodes;};
+ let nodes=render();nodes.find(n=>n.type==='button').props.onClick();
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(reviews.length,0);assert.deepEqual(locks,[true,false]);
+ assert.ok(render().some(n=>n.props.role==='status'&&String(n.props.children).includes('cancelled')));
+ response={status:'recognized',fields};nodes=render();nodes.find(n=>n.type==='button').props.onClick();
+ assert.equal(render().find(n=>n.type==='button').props.disabled,true);
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(reviews,[fields]);assert.equal(calls,2);assert.equal(locks.at(-1),false);
 });

@@ -6,9 +6,10 @@ on:
   pull_request:
     branches: [main]
 
-# Keep only the latest candidate for this workflow and pull-request ref.
+# Older PR retries must not cancel a newer source revision.
+# Main pushes still share a cancellation group.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || 'branch' }}
   cancel-in-progress: true
 
 jobs:
@@ -17,6 +18,7 @@ jobs:
     runs-on: ubuntu-24.04
     defaults:
       run:
+        shell: bash
         working-directory: lifeadmin_build
 
     steps:
@@ -184,17 +186,21 @@ jobs:
     name: Apple simulator (${{ matrix.device-family }})
     # Standard hosted runners are free for public repositories; skip if that changes.
     if: ${{ github.event.repository.private == false }}
+    # ARM avoids the Intel pool's prolonged XCTest accessibility stalls.
     runs-on: macos-26
     # Full interactive acceptance plus post-test XCTest and simulator evidence export.
     timeout-minutes: 90
     strategy:
       fail-fast: false
+      # One device per Apple matrix limits fresh ARM requests to three total.
+      max-parallel: 1
       matrix:
         device-family: [iphone, ipad]
     permissions:
       contents: read
     defaults:
       run:
+        shell: bash
         working-directory: lifeadmin_build
     steps:
       - name: Check out repository
@@ -221,6 +227,11 @@ jobs:
           assert "iphonesimulator" in sdks, "iOS simulator SDK is required for simulator acceptance."
           PY
 
+      - name: Check bill photo extraction with a synthetic image
+        run: |
+          cat native/ios/App/App/BillPhotoFields.swift scripts/test_bill_photo.swift > "$RUNNER_TEMP/homeadmin-photo-test.swift"
+          swift "$RUNNER_TEMP/homeadmin-photo-test.swift"
+
       - name: Build and verify offline customer assets
         run: |
           npm ci
@@ -237,12 +248,25 @@ jobs:
       - name: Compile unsigned Apple simulator package
         working-directory: lifeadmin_build/native
         run: |
-          xcodebuild -project ios/App/App.xcodeproj -scheme App \
-            -configuration Debug -sdk iphonesimulator \
-            -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath build-ios-simulator \
-            -resultBundlePath build-ios-simulator.xcresult \
-            CODE_SIGNING_ALLOWED=NO build 2>&1 | tee apple-build.log
+          # Retry only the observed HTTP 618 release download failure.
+          for attempt in 1 2; do
+            set +e
+            xcodebuild -project ios/App/App.xcodeproj -scheme App \
+              -configuration Debug -sdk iphonesimulator \
+              -destination 'generic/platform=iOS Simulator' \
+              -derivedDataPath build-ios-simulator \
+              -resultBundlePath "build-ios-simulator-attempt-${attempt}.xcresult" \
+              CODE_SIGNING_ALLOWED=NO build 2>&1 | tee "apple-build-attempt-${attempt}.log"
+            result=${PIPESTATUS[0]}
+            set -e
+            cp "apple-build-attempt-${attempt}.log" apple-build.log
+            if [ "$result" -eq 0 ]; then exit 0; fi
+            if [ "$attempt" -eq 2 ] || ! grep -Eq 'failed downloading.*badResponseStatusCode\(618\)' apple-build.log; then
+              exit "$result"
+            fi
+            echo "GitHub release download returned HTTP 618; retrying once."
+            sleep 15
+          done
 
       - name: Check Apple startup and interactive persistence
         working-directory: lifeadmin_build/native
@@ -256,8 +280,8 @@ jobs:
           path: |
             lifeadmin_build/native/apple-ui-tests.xcresult/
             lifeadmin_build/native/apple-launch-evidence/
-            lifeadmin_build/native/apple-build.log
-            lifeadmin_build/native/build-ios-simulator.xcresult/
+            lifeadmin_build/native/apple-build*.log
+            lifeadmin_build/native/build-ios-simulator-attempt-*.xcresult/
           if-no-files-found: warn
           retention-days: 14
 
@@ -265,17 +289,20 @@ jobs:
     name: Apple upgrade (${{ matrix.device-family }})
     # Standard hosted runners are free for public repositories; skip if that changes.
     if: ${{ github.event.repository.private == false }}
+    # ARM avoids the Intel pool's prolonged XCTest accessibility stalls.
     runs-on: macos-26
-    # Keep the two-build acceptance separate from the full simulator journey.
-    timeout-minutes: 45
+    # Budget for two builds plus bounded cold-boot recovery and evidence export.
+    timeout-minutes: 75
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         device-family: [iphone, ipad]
     permissions:
       contents: read
     defaults:
       run:
+        shell: bash
         working-directory: lifeadmin_build
     steps:
       - name: Check out repository
@@ -325,12 +352,25 @@ jobs:
       - name: Compile unsigned Apple simulator package
         working-directory: lifeadmin_build/native
         run: |
-          xcodebuild -project ios/App/App.xcodeproj -scheme App \
-            -configuration Debug -sdk iphonesimulator \
-            -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath build-ios-simulator \
-            -resultBundlePath build-ios-simulator.xcresult \
-            CODE_SIGNING_ALLOWED=NO build 2>&1 | tee apple-build.log
+          # Retry only the observed HTTP 618 release download failure.
+          for attempt in 1 2; do
+            set +e
+            xcodebuild -project ios/App/App.xcodeproj -scheme App \
+              -configuration Debug -sdk iphonesimulator \
+              -destination 'generic/platform=iOS Simulator' \
+              -derivedDataPath build-ios-simulator \
+              -resultBundlePath "build-ios-simulator-attempt-${attempt}.xcresult" \
+              CODE_SIGNING_ALLOWED=NO build 2>&1 | tee "apple-build-attempt-${attempt}.log"
+            result=${PIPESTATUS[0]}
+            set -e
+            cp "apple-build-attempt-${attempt}.log" apple-build.log
+            if [ "$result" -eq 0 ]; then exit 0; fi
+            if [ "$attempt" -eq 2 ] || ! grep -Eq 'failed downloading.*badResponseStatusCode\(618\)' apple-build.log; then
+              exit "$result"
+            fi
+            echo "GitHub release download returned HTTP 618; retrying once."
+            sleep 15
+          done
 
       - name: Build older offline customer assets
         working-directory: upgrade-baseline/lifeadmin_build
@@ -358,8 +398,8 @@ jobs:
           name: lifeadmin-apple-upgrade-${{ matrix.device-family }}-${{ github.sha }}
           path: |
             lifeadmin_build/native/apple-launch-evidence/
-            lifeadmin_build/native/apple-build.log
-            lifeadmin_build/native/build-ios-simulator.xcresult/
+            lifeadmin_build/native/apple-build*.log
+            lifeadmin_build/native/build-ios-simulator-attempt-*.xcresult/
           if-no-files-found: warn
           retention-days: 14
 
@@ -373,6 +413,7 @@ jobs:
       contents: read
     defaults:
       run:
+        shell: bash
         working-directory: lifeadmin_build
     steps:
       - name: Check out repository
@@ -404,12 +445,29 @@ jobs:
       - name: Archive unsigned iPhone and iPad package
         working-directory: lifeadmin_build/native
         run: |
-          xcodebuild -project ios/App/App.xcodeproj -scheme App \
-            -configuration Release -sdk iphoneos \
-            -destination 'generic/platform=iOS' \
-            -archivePath build-ios-device.xcarchive \
-            -resultBundlePath build-ios-device.xcresult \
-            CODE_SIGNING_ALLOWED=NO archive 2>&1 | tee apple-device-build.log
+          # Retry only the observed HTTP 618 release download failure.
+          for attempt in 1 2; do
+            set +e
+            xcodebuild -project ios/App/App.xcodeproj -scheme App \
+              -configuration Release -sdk iphoneos \
+              -destination 'generic/platform=iOS' \
+              -archivePath "build-ios-device-attempt-${attempt}.xcarchive" \
+              -resultBundlePath "build-ios-device-attempt-${attempt}.xcresult" \
+              CODE_SIGNING_ALLOWED=NO archive 2>&1 | tee "apple-device-build-attempt-${attempt}.log"
+            result=${PIPESTATUS[0]}
+            set -e
+            cp "apple-device-build-attempt-${attempt}.log" apple-device-build.log
+            if [ "$result" -eq 0 ]; then
+              mv "build-ios-device-attempt-${attempt}.xcarchive" build-ios-device.xcarchive
+              mv "build-ios-device-attempt-${attempt}.xcresult" build-ios-device.xcresult
+              exit 0
+            fi
+            if [ "$attempt" -eq 2 ] || ! grep -Eq 'failed downloading.*badResponseStatusCode\(618\)' apple-device-build.log; then
+              exit "$result"
+            fi
+            echo "GitHub release download returned HTTP 618; retrying once."
+            sleep 15
+          done
 
       - name: Verify device archive identity and platform
         working-directory: lifeadmin_build/native
@@ -448,7 +506,8 @@ jobs:
           path: |
             lifeadmin_build/native/build-ios-device.xcarchive/
             lifeadmin_build/native/build-ios-device.xcresult/
-            lifeadmin_build/native/apple-device-build.log
+            lifeadmin_build/native/apple-device-build*.log
+            lifeadmin_build/native/build-ios-device-attempt-*.xcresult/
             lifeadmin_build/native/unsigned-device-archive.json
           if-no-files-found: warn
           retention-days: 14
@@ -461,16 +520,20 @@ jobs:
   store-screenshots:
     name: Store previews (${{ matrix.device-family }})
     if: ${{ github.event.repository.private == false }}
+    # ARM avoids the Intel pool's prolonged XCTest accessibility stalls.
     runs-on: macos-26
-    timeout-minutes: 40
+    # Budget for package preparation, bounded boot recovery and preview capture.
+    timeout-minutes: 60
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         device-family: [iphone, ipad]
     permissions:
       contents: read
     defaults:
       run:
+        shell: bash
         working-directory: lifeadmin_build
     steps:
       - name: Check out repository
@@ -502,11 +565,24 @@ jobs:
         shell: bash
         working-directory: lifeadmin_build/native
         run: |
-          xcodebuild -project ios/App/App.xcodeproj -scheme App \
-            -configuration Debug -sdk iphonesimulator \
-            -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath build-ios-simulator \
-            CODE_SIGNING_ALLOWED=NO build
+          # Retry only the observed HTTP 618 release download failure.
+          for attempt in 1 2; do
+            set +e
+            xcodebuild -project ios/App/App.xcodeproj -scheme App \
+              -configuration Debug -sdk iphonesimulator \
+              -destination 'generic/platform=iOS Simulator' \
+              -derivedDataPath build-ios-simulator \
+              CODE_SIGNING_ALLOWED=NO build 2>&1 | tee "apple-preview-build-attempt-${attempt}.log"
+            result=${PIPESTATUS[0]}
+            set -e
+            cp "apple-preview-build-attempt-${attempt}.log" apple-preview-build.log
+            if [ "$result" -eq 0 ]; then exit 0; fi
+            if [ "$attempt" -eq 2 ] || ! grep -Eq 'failed downloading.*badResponseStatusCode\(618\)' apple-preview-build.log; then
+              exit "$result"
+            fi
+            echo "GitHub release download returned HTTP 618; retrying once."
+            sleep 15
+          done
 
       - name: Capture required-size native store previews
         working-directory: lifeadmin_build/native
@@ -519,6 +595,7 @@ jobs:
           name: lifeadmin-store-previews-${{ matrix.device-family }}-${{ github.sha }}
           path: |
             lifeadmin_build/native/store-screenshots/
+            lifeadmin_build/native/apple-preview-build*.log
             lifeadmin_build/native/apple-launch-evidence/
           if-no-files-found: error
           retention-days: 14

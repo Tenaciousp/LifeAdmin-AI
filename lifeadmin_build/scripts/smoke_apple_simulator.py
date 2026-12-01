@@ -4,6 +4,7 @@ Screenshots require human review. This is not household-data or device acceptanc
 """
 import argparse
 import json
+import os
 import selectors
 import signal
 import sqlite3
@@ -87,6 +88,35 @@ def restart_simulator(device):
     sim("shutdown", device, timeout=120)
     sim("boot", device)
     sim("bootstatus", device, "-b", timeout=300)
+
+
+def boot_simulator(device):
+    # Recover one cold-boot timeout before installation, seeding or UI tests.
+    # Keep the existing boot deadline and restart the same disposable OS.
+    sim("boot", device)
+    try:
+        sim("bootstatus", device, "-b", timeout=300)
+    except subprocess.TimeoutExpired:
+        print("Initial simulator boot timed out; restarting the disposable OS once.", flush=True)
+        restart_simulator(device)
+
+
+def prepare_bill_photo(device, photo_fixture):
+    # Photos sometimes stalls during startup or media import after migration.
+    # Share one timeout recovery across preparation, before customer UI tests.
+    # Restart the same disposable device without erasing its seeded records.
+    for attempt in range(2):
+        try:
+            sim("launch", device, "com.apple.mobileslideshow", timeout=120)
+            sim("addmedia", device, str(photo_fixture))
+            break
+        except subprocess.TimeoutExpired:
+            if attempt == 1:
+                raise
+            print("Photos preparation timed out; restarting the disposable simulator once.", flush=True)
+            restart_simulator(device)
+    # Non-timeout errors and all later recognition/data assertions remain fatal.
+    sim("terminate", device, "com.apple.mobileslideshow")
 
 
 def create_invalid_backups(export_path):
@@ -338,8 +368,7 @@ def main():
     device = sim("create", "LifeAdmin CI smoke", selected["identifier"], runtime["identifier"])
     bundle = "uk.co.tenaciouspl.lifeadmin"
     try:
-        sim("boot", device)
-        sim("bootstatus", device, "-b", timeout=300)
+        boot_simulator(device)
         # First boot can still be finishing iOS data migration after bootstatus succeeds.
         sim("install", device, str(app.resolve()), timeout=300)
         from capture_apple_network import capture_network
@@ -347,12 +376,23 @@ def main():
         if args.ui_tests:
             with capture_network("preflight"):
                 fixture = prepare_accessibility_fixture(device, bundle, evidence, fixture_text)
+                photo_fixture = Path(os.environ["RUNNER_TEMP"]) / "homeadmin-synthetic-bill.png"
+                if not photo_fixture.is_file():
+                    raise RuntimeError("Synthetic bill photo fixture is missing")
+                prepare_bill_photo(device, photo_fixture)
                 run_ui_test(device, evidence, "testAppleAccessibilityAuditOnBillsAndPlan",
                             "accessibility-ui-tests.log", str(evidence / "accessibility.xcresult"))
                 accessibility = verify_device_records(device, bundle, fixture)
                 accessibility["sampled_screen_accessibility_audits_passed"] = True
                 accessibility["scope"] = f"Synthetic seeded fixture on disposable {args.device_family} simulator; manual assistive-technology acceptance outstanding"
                 (evidence / "accessibility.json").write_text(json.dumps(accessibility, indent=2) + "\n")
+                verify_device_records(device, bundle, fixture)
+                (evidence / "bill-photo.json").write_text(json.dumps({
+                    "photo_picker_cancelled_without_changes": True,
+                    "vision_fields_reviewed_and_applied_to_unsaved_form": True,
+                    "saved_records_unchanged": True,
+                    "scope": "Synthetic image in disposable simulator; physical camera acceptance outstanding",
+                }, indent=2) + "\n")
                 # Reset after the audit; the backup journey must still start empty.
                 sim("uninstall", device, bundle, timeout=120)
                 sim("install", device, str(app.resolve()), timeout=120)

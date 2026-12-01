@@ -173,9 +173,13 @@ final class LifeAdminUITests: XCTestCase {
         prepareKeyboard(for: field)
         // Use one native typing operation; verify the complete controlled value.
         field.typeText(value)
+        // Read the live accessibility value on every poll. The KVC predicate
+        // timed out with the complete expected text visible in CI screenshots.
         let complete = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "value == %@", value), object: field)
-        XCTAssertEqual(XCTWaiter.wait(for: [complete], timeout: 10), .completed)
+            predicate: NSPredicate { _, _ in (field.value as? String) == value }, object: field)
+        let result = XCTWaiter.wait(for: [complete], timeout: 10)
+        XCTAssertEqual(field.value as? String, value, "Native typing must preserve the complete input")
+        XCTAssertEqual(result, .completed)
         print("Keyboard entry completed in \(Date().timeIntervalSince(started))s")
     }
 
@@ -337,9 +341,7 @@ final class LifeAdminUITests: XCTestCase {
     }
 
     private func selectExportedBackup(named prefix: String = "homeadmin-backup") {
-        let backups = app.buttons["Manage backups"]
-        reveal(backups)
-        backups.tap()
+        openBackupControls()
         let restore = app.buttons["Restore backup"]
         reveal(restore)
         restore.tap()
@@ -400,9 +402,7 @@ final class LifeAdminUITests: XCTestCase {
         XCTAssertTrue(app.otherElements["Saved plans (1)"].exists)
         open.tap()
         XCTAssertTrue(app.buttons["Copy plan"].waitForExistence(timeout: 5))
-        let backups = app.buttons["Manage backups"]
-        reveal(backups)
-        backups.tap()
+        openBackupControls()
         let export = app.buttons["Export backup"]
         reveal(export)
         export.tap()
@@ -464,9 +464,7 @@ final class LifeAdminUITests: XCTestCase {
 
         // Exercise native file-picker cancellation with acknowledged records.
         // No document is selected and no cloud account is needed.
-        let backups = app.buttons["Manage backups"]
-        reveal(backups)
-        backups.tap()
+        openBackupControls()
         let restore = app.buttons["Restore backup"]
         reveal(restore)
         restore.tap()
@@ -489,8 +487,7 @@ final class LifeAdminUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Copy plan"].waitForExistence(timeout: 5))
 
         // Save a real JSON document through Apple's picker before deletion.
-        reveal(backups)
-        backups.tap()
+        openBackupControls()
         reveal(export)
         export.tap()
         confirm()
@@ -634,9 +631,7 @@ final class LifeAdminUITests: XCTestCase {
         // A fresh request must work after termination clears the pending picker.
         app.launch()
         assertWorkspaceReady()
-        let backups = app.buttons["Manage backups"]
-        reveal(backups)
-        backups.tap()
+        openBackupControls()
         let restore = app.buttons["Restore backup"]
         reveal(restore)
         restore.tap()
@@ -925,6 +920,81 @@ final class LifeAdminUITests: XCTestCase {
         cancel.tap()
     }
 
+    private func syntheticBillPhoto() -> XCUIElement {
+        // The iPad picker also exposes collection cells for sidebar albums.
+        // Select an actual thumbnail from the photo grid, not the first cell.
+        // The imported synthetic bill is the newest photo; value assertions
+        // below ensure the selected image really contains the fixture.
+        let photo = app.images.matching(identifier: "PXGGridLayout-Info")
+            .matching(NSPredicate(format: "label BEGINSWITH %@", "Photo,"))
+            .firstMatch
+        // A newly migrated simulator can show only PHPicker's Loading view.
+        // Require a ready grid before cancellation or selecting the fixture.
+        XCTAssertTrue(photo.waitForExistence(timeout: 60),
+                      "System photo picker should contain the synthetic bill thumbnail")
+        XCTAssertTrue(app.frame.contains(photo.frame),
+                      "Synthetic bill thumbnail must be visible in the picker")
+        return photo
+    }
+
+    private func selectSyntheticBillPhoto() {
+        let photo = syntheticBillPhoto()
+        // PHPicker exposes the thumbnail as an image but marks it non-hittable
+        // inside its private-access gallery wrapper on iPadOS. Tap its observed
+        // visible center and retain the downstream OCR/review assertions.
+        photo.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+    }
+
+    private func exerciseBillPhotoReviewAndCancellation() {
+        let choose = app.buttons["Choose bill photo"]
+        if !choose.exists {
+            let open = app.buttons["Add bill details"]
+            reveal(open)
+            open.tap()
+        }
+        reveal(choose)
+        choose.tap()
+        let cancelPicker = app.buttons["Cancel"].firstMatch
+        XCTAssertTrue(cancelPicker.waitForExistence(timeout: 15))
+        _ = syntheticBillPhoto()
+        cancelPicker.tap()
+        XCTAssertTrue(app.staticTexts["Photo selection cancelled. Your bill details are unchanged."].waitForExistence(timeout: 10))
+        reveal(choose)
+        choose.tap()
+        selectSyntheticBillPhoto()
+        let review = app.staticTexts["Check the bill details"]
+        XCTAssertTrue(review.waitForExistence(timeout: 60), "Vision must return to bill review")
+        XCTAssertEqual(app.textFields["Provider"].value as? String, "Sky")
+        XCTAssertEqual(app.textFields["Monthly amount (GBP)"].value as? String, "89.00")
+        let apply = app.buttons["Apply reviewed details to bill form"]
+        XCTAssertFalse(apply.isEnabled, "Review requires explicit confirmation")
+        let cancelReview = app.buttons["Cancel and enter manually"]
+        reveal(cancelReview)
+        cancelReview.tap()
+        XCTAssertTrue(app.staticTexts["Review cancelled. Your bill form is unchanged."].waitForExistence(timeout: 10))
+        reveal(choose)
+        choose.tap()
+        selectSyntheticBillPhoto()
+        XCTAssertTrue(review.waitForExistence(timeout: 60))
+        XCTAssertFalse(apply.isEnabled, "Reopened review still requires explicit confirmation")
+        let confirmationLabel = "I checked these values against my bill. This is a monthly bill in GBP."
+        // Tap the visible HTML label, as a customer would, without requiring
+        // WebKit to map its checkbox to XCTest's platform-specific CheckBox type.
+        let confirmed = app.staticTexts[confirmationLabel]
+        if !confirmed.waitForExistence(timeout: 10) {
+            let matches = app.descendants(matching: .any)
+                .matching(NSPredicate(format: "label == %@", confirmationLabel))
+            print("Bill review consent accessibility matches: \(matches.debugDescription)")
+        }
+        reveal(confirmed)
+        confirmed.tap()
+        reveal(apply)
+        XCTAssertTrue(apply.isEnabled)
+        apply.tap()
+        XCTAssertTrue(app.staticTexts["Reviewed values applied to your unsaved bill. Choose the bill type, check the form and save when ready."].waitForExistence(timeout: 10))
+        // Do not save the synthetic photo form. Host-side checks compare the existing database.
+    }
+
     func testManualAiPromptReviewAndCopyPreserveRecords() throws {
         app.launch()
         assertWorkspaceReady()
@@ -1024,7 +1094,16 @@ final class LifeAdminUITests: XCTestCase {
         app.terminate()
         app.launch()
         assertWorkspaceReady()
-        capture("01 home")
+        // Search can be exposed before the first loaded frame reaches the
+        // display. Require the acknowledged bill and frame the loaded overview.
+        let overview = app.staticTexts["See what needs attention"]
+        XCTAssertTrue(overview.waitForExistence(timeout: 60))
+        XCTAssertTrue(app.otherElements["Your bills (1)"].waitForExistence(timeout: 10))
+        let opening = app.staticTexts["Opening your device records…"]
+        let loaded = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in !opening.exists }, object: app)
+        XCTAssertEqual(XCTWaiter.wait(for: [loaded], timeout: 10), .completed)
+        capture("01 home", showing: overview)
 
         let create = app.buttons["Create offline template"]
         reveal(create)
@@ -1066,9 +1145,7 @@ final class LifeAdminUITests: XCTestCase {
         reveal(close)
         close.tap()
 
-        let backups = app.buttons["Manage backups"]
-        reveal(backups)
-        backups.tap()
+        openBackupControls()
         capture("05 backups", showing: app.staticTexts["Your data and backups"])
     }
 
@@ -1174,6 +1251,7 @@ final class LifeAdminUITests: XCTestCase {
         }
         try audit("support and privacy footer")
         XCTAssertTrue(findings.isEmpty, "Apple accessibility audit found \(findings.count) issue(s); see the complete findings attachment.")
+        exerciseBillPhotoReviewAndCancellation()
     }
 
 }
