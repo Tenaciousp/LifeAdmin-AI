@@ -1103,7 +1103,16 @@ final class LifeAdminUITests: XCTestCase {
         app.terminate()
         app.launch()
         assertWorkspaceReady()
-        capture("01 home")
+        // Search can be exposed before the first loaded frame reaches the
+        // display. Require the acknowledged bill and frame the loaded overview.
+        let overview = app.staticTexts["See what needs attention"]
+        XCTAssertTrue(overview.waitForExistence(timeout: 60))
+        XCTAssertTrue(app.otherElements["Your bills (1)"].waitForExistence(timeout: 10))
+        let opening = app.staticTexts["Opening your device records…"]
+        let loaded = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in !opening.exists }, object: app)
+        XCTAssertEqual(XCTWaiter.wait(for: [loaded], timeout: 10), .completed)
+        capture("01 home", showing: overview)
 
         let create = app.buttons["Create offline template"]
         reveal(create)
