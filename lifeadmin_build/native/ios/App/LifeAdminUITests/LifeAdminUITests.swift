@@ -341,9 +341,7 @@ final class LifeAdminUITests: XCTestCase {
     }
 
     private func selectExportedBackup(named prefix: String = "homeadmin-backup") {
-        let backups = app.buttons["Manage backups"]
-        reveal(backups)
-        backups.tap()
+        openBackupControls()
         let restore = app.buttons["Restore backup"]
         reveal(restore)
         restore.tap()
@@ -404,9 +402,7 @@ final class LifeAdminUITests: XCTestCase {
         XCTAssertTrue(app.otherElements["Saved plans (1)"].exists)
         open.tap()
         XCTAssertTrue(app.buttons["Copy plan"].waitForExistence(timeout: 5))
-        let backups = app.buttons["Manage backups"]
-        reveal(backups)
-        backups.tap()
+        openBackupControls()
         let export = app.buttons["Export backup"]
         reveal(export)
         export.tap()
@@ -468,9 +464,7 @@ final class LifeAdminUITests: XCTestCase {
 
         // Exercise native file-picker cancellation with acknowledged records.
         // No document is selected and no cloud account is needed.
-        let backups = app.buttons["Manage backups"]
-        reveal(backups)
-        backups.tap()
+        openBackupControls()
         let restore = app.buttons["Restore backup"]
         reveal(restore)
         restore.tap()
@@ -638,9 +632,7 @@ final class LifeAdminUITests: XCTestCase {
         // A fresh request must work after termination clears the pending picker.
         app.launch()
         assertWorkspaceReady()
-        let backups = app.buttons["Manage backups"]
-        reveal(backups)
-        backups.tap()
+        openBackupControls()
         let restore = app.buttons["Restore backup"]
         reveal(restore)
         restore.tap()
@@ -1154,9 +1146,7 @@ final class LifeAdminUITests: XCTestCase {
         reveal(close)
         close.tap()
 
-        let backups = app.buttons["Manage backups"]
-        reveal(backups)
-        backups.tap()
+        openBackupControls()
         capture("05 backups", showing: app.staticTexts["Your data and backups"])
     }
 
