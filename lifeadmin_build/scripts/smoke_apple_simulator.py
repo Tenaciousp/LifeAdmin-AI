@@ -102,20 +102,20 @@ def boot_simulator(device):
 
 
 def prepare_bill_photo(device, photo_fixture):
-    # Photos sometimes stalls on the first launch after simulator migration.
-    # Retry only that startup timeout, once, before any customer UI tests.
+    # Photos sometimes stalls during startup or media import after migration.
+    # Share one timeout recovery across preparation, before customer UI tests.
     # Restart the same disposable device without erasing its seeded records.
     for attempt in range(2):
         try:
             sim("launch", device, "com.apple.mobileslideshow", timeout=120)
+            sim("addmedia", device, str(photo_fixture))
             break
         except subprocess.TimeoutExpired:
             if attempt == 1:
                 raise
-            print("Photos startup timed out; restarting the disposable simulator once.", flush=True)
+            print("Photos preparation timed out; restarting the disposable simulator once.", flush=True)
             restart_simulator(device)
-    # Import errors and all later recognition/data assertions remain fatal.
-    sim("addmedia", device, str(photo_fixture))
+    # Non-timeout errors and all later recognition/data assertions remain fatal.
     sim("terminate", device, "com.apple.mobileslideshow")
 
 

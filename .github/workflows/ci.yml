@@ -186,8 +186,8 @@ jobs:
     name: Apple simulator (${{ matrix.device-family }})
     # Standard hosted runners are free for public repositories; skip if that changes.
     if: ${{ github.event.repository.private == false }}
-    # Use the standard Intel pool after arm64 capacity cancelled queued checks.
-    runs-on: macos-26-intel
+    # ARM avoids the Intel pool's prolonged XCTest accessibility stalls.
+    runs-on: macos-26
     # Full interactive acceptance plus post-test XCTest and simulator evidence export.
     timeout-minutes: 90
     strategy:
@@ -287,9 +287,9 @@ jobs:
     name: Apple upgrade (${{ matrix.device-family }})
     # Standard hosted runners are free for public repositories; skip if that changes.
     if: ${{ github.event.repository.private == false }}
-    # Use the standard Intel pool after arm64 capacity cancelled queued checks.
-    runs-on: macos-26-intel
-    # Budget for two Intel builds plus bounded cold-boot recovery and evidence export.
+    # ARM avoids the Intel pool's prolonged XCTest accessibility stalls.
+    runs-on: macos-26
+    # Budget for two builds plus bounded cold-boot recovery and evidence export.
     timeout-minutes: 75
     strategy:
       fail-fast: false
@@ -517,9 +517,9 @@ jobs:
   store-screenshots:
     name: Store previews (${{ matrix.device-family }})
     if: ${{ github.event.repository.private == false }}
-    # Use the standard Intel pool after arm64 capacity cancelled queued checks.
-    runs-on: macos-26-intel
-    # Budget for Intel package preparation, bounded boot recovery and preview capture.
+    # ARM avoids the Intel pool's prolonged XCTest accessibility stalls.
+    runs-on: macos-26
+    # Budget for package preparation, bounded boot recovery and preview capture.
     timeout-minutes: 60
     strategy:
       fail-fast: false
