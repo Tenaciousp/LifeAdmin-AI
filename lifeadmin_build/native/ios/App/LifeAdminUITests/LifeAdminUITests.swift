@@ -173,9 +173,13 @@ final class LifeAdminUITests: XCTestCase {
         prepareKeyboard(for: field)
         // Use one native typing operation; verify the complete controlled value.
         field.typeText(value)
+        // Read the live accessibility value on every poll. The KVC predicate
+        // timed out with the complete expected text visible in CI screenshots.
         let complete = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "value == %@", value), object: field)
-        XCTAssertEqual(XCTWaiter.wait(for: [complete], timeout: 10), .completed)
+            predicate: NSPredicate { _, _ in (field.value as? String) == value }, object: field)
+        let result = XCTWaiter.wait(for: [complete], timeout: 10)
+        XCTAssertEqual(field.value as? String, value, "Native typing must preserve the complete input")
+        XCTAssertEqual(result, .completed)
         print("Keyboard entry completed in \(Date().timeIntervalSince(started))s")
     }
 
@@ -925,7 +929,7 @@ final class LifeAdminUITests: XCTestCase {
         cancel.tap()
     }
 
-    private func selectSyntheticBillPhoto() {
+    private func syntheticBillPhoto() -> XCUIElement {
         // The iPad picker also exposes collection cells for sidebar albums.
         // Select an actual thumbnail from the photo grid, not the first cell.
         // The imported synthetic bill is the newest photo; value assertions
@@ -933,10 +937,17 @@ final class LifeAdminUITests: XCTestCase {
         let photo = app.images.matching(identifier: "PXGGridLayout-Info")
             .matching(NSPredicate(format: "label BEGINSWITH %@", "Photo,"))
             .firstMatch
-        XCTAssertTrue(photo.waitForExistence(timeout: 20),
+        // A newly migrated simulator can show only PHPicker's Loading view.
+        // Require a ready grid before cancellation or selecting the fixture.
+        XCTAssertTrue(photo.waitForExistence(timeout: 60),
                       "System photo picker should contain the synthetic bill thumbnail")
         XCTAssertTrue(app.frame.contains(photo.frame),
                       "Synthetic bill thumbnail must be visible in the picker")
+        return photo
+    }
+
+    private func selectSyntheticBillPhoto() {
+        let photo = syntheticBillPhoto()
         // PHPicker exposes the thumbnail as an image but marks it non-hittable
         // inside its private-access gallery wrapper on iPadOS. Tap its observed
         // visible center and retain the downstream OCR/review assertions.
@@ -954,6 +965,7 @@ final class LifeAdminUITests: XCTestCase {
         choose.tap()
         let cancelPicker = app.buttons["Cancel"].firstMatch
         XCTAssertTrue(cancelPicker.waitForExistence(timeout: 15))
+        _ = syntheticBillPhoto()
         cancelPicker.tap()
         XCTAssertTrue(app.staticTexts["Photo selection cancelled. Your bill details are unchanged."].waitForExistence(timeout: 10))
         reveal(choose)
