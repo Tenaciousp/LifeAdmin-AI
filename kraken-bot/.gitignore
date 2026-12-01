@@ -1,0 +1,4 @@
+bot_state.json
+bot_state.json.tmp
+trades.csv
+__pycache__/
