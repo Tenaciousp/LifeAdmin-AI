@@ -487,8 +487,7 @@ final class LifeAdminUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Copy plan"].waitForExistence(timeout: 5))
 
         // Save a real JSON document through Apple's picker before deletion.
-        reveal(backups)
-        backups.tap()
+        openBackupControls()
         reveal(export)
         export.tap()
         confirm()
