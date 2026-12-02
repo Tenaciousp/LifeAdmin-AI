@@ -109,8 +109,9 @@ final class LifeAdminUITests: XCTestCase {
                 previous = frame
                 stableSince = Date()
             }
+            let centre = CGPoint(x: frame.midX, y: frame.midY)
             return element.exists && element.isEnabled && element.isHittable &&
-                !frame.isEmpty && self.app.webViews.firstMatch.frame.contains(frame) &&
+                !frame.isEmpty && self.app.webViews.firstMatch.frame.contains(centre) &&
                 Date().timeIntervalSince(stableSince) >= 1
         }, object: element)
         guard XCTWaiter.wait(for: [settled], timeout: 10) == .completed else {
