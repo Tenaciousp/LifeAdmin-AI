@@ -3,6 +3,7 @@ import UIKit
 
 final class LifeAdminUITests: XCTestCase {
     private let app = XCUIApplication()
+    private var recoveredPhotoPickerLoading = false
 
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -94,6 +95,29 @@ final class LifeAdminUITests: XCTestCase {
         }
         print(app.debugDescription)
         XCTFail("Control is not reachable: \(element)", file: file, line: line)
+    }
+
+    private func tapSettledControl(_ element: XCUIElement) {
+        reveal(element)
+        // WebKit can report hittable before scrolling/keyboard dismissal has
+        // finished. Require a stable visible frame, then use its observed centre.
+        var previous = CGRect.null
+        var stableSince = Date()
+        let settled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            let frame = element.frame
+            if frame != previous {
+                previous = frame
+                stableSince = Date()
+            }
+            return element.exists && element.isEnabled && element.isHittable &&
+                !frame.isEmpty && self.app.webViews.firstMatch.frame.contains(frame) &&
+                Date().timeIntervalSince(stableSince) >= 1
+        }, object: element)
+        guard XCTWaiter.wait(for: [settled], timeout: 10) == .completed else {
+            XCTFail("Control did not settle before tapping: \(element)")
+            return
+        }
+        element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
     }
 
     private func openBackupControls() {
@@ -343,8 +367,7 @@ final class LifeAdminUITests: XCTestCase {
     private func selectExportedBackup(named prefix: String = "homeadmin-backup") {
         openBackupControls()
         let restore = app.buttons["Restore backup"]
-        reveal(restore)
-        restore.tap()
+        tapSettledControl(restore)
         // Older builds exported the LifeAdmin filename; both names import unchanged.
         let legacyPrefix = prefix == "homeadmin-backup" ? "lifeadmin-backup" : prefix
         let document = app.cells.matching(
@@ -883,8 +906,7 @@ final class LifeAdminUITests: XCTestCase {
         XCTAssertTrue(savedSubject.contains("CI reviewed 7319"))
         XCTAssertTrue(savedBody.contains("CI reviewed body 7319"))
         let save = app.buttons["Save message"]
-        reveal(save)
-        save.tap()
+        tapSettledControl(save)
         print("HOMEADMIN_MESSAGE_EDIT_STAGE: saved message")
         XCTAssertTrue(app.staticTexts["Message saved on this device. Nothing was sent."].waitForExistence(timeout: 20))
         app.terminate()
@@ -930,7 +952,25 @@ final class LifeAdminUITests: XCTestCase {
             .firstMatch
         // A newly migrated simulator can show only PHPicker's Loading view.
         // Require a ready grid before cancellation or selecting the fixture.
-        XCTAssertTrue(photo.waitForExistence(timeout: 60),
+        var ready = photo.waitForExistence(timeout: 60)
+        if !ready && !recoveredPhotoPickerLoading {
+            // Recover only the observed remote Photos-service Loading screen.
+            // No retry for a loaded empty grid, recognition or review failures.
+            let unavailable = app.navigationBars["PUPickerUnavailableView"]
+            let loading = app.staticTexts["Loading..."]
+            if unavailable.exists && loading.exists {
+                recoveredPhotoPickerLoading = true
+                let stalled = XCTAttachment(string: app.debugDescription)
+                stalled.name = "Photo picker loading stall before bounded reopen"
+                stalled.lifetime = .keepAlways
+                add(stalled)
+                app.buttons["Cancel"].firstMatch.tap()
+                XCTAssertTrue(app.staticTexts["Photo selection cancelled. Your bill details are unchanged."].waitForExistence(timeout: 10))
+                tapSettledControl(app.buttons["Choose bill photo"])
+                ready = photo.waitForExistence(timeout: 60)
+            }
+        }
+        XCTAssertTrue(ready,
                       "System photo picker should contain the synthetic bill thumbnail")
         XCTAssertTrue(app.frame.contains(photo.frame),
                       "Synthetic bill thumbnail must be visible in the picker")

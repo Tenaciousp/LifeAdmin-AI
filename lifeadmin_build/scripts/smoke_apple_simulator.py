@@ -102,12 +102,13 @@ def boot_simulator(device):
 
 
 def prepare_bill_photo(device, photo_fixture):
-    # Photos sometimes stalls during startup or media import after migration.
-    # Share one timeout recovery across preparation, before customer UI tests.
+    # Import directly. Launching the separate Photos app can stall twice on a
+    # migrated simulator before the fixture is even imported. PHPicker and Vision
+    # readiness are still required by the native customer-journey assertions.
+    # Allow one media-import timeout recovery before customer UI tests.
     # Restart the same disposable device without erasing its seeded records.
     for attempt in range(2):
         try:
-            sim("launch", device, "com.apple.mobileslideshow", timeout=120)
             sim("addmedia", device, str(photo_fixture))
             break
         except subprocess.TimeoutExpired:
@@ -116,7 +117,6 @@ def prepare_bill_photo(device, photo_fixture):
             print("Photos preparation timed out; restarting the disposable simulator once.", flush=True)
             restart_simulator(device)
     # Non-timeout errors and all later recognition/data assertions remain fatal.
-    sim("terminate", device, "com.apple.mobileslideshow")
 
 
 def create_invalid_backups(export_path):
