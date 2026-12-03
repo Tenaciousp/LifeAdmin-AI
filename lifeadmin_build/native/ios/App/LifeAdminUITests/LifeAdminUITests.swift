@@ -109,8 +109,9 @@ final class LifeAdminUITests: XCTestCase {
                 previous = frame
                 stableSince = Date()
             }
+            let centre = CGPoint(x: frame.midX, y: frame.midY)
             return element.exists && element.isEnabled && element.isHittable &&
-                !frame.isEmpty && self.app.webViews.firstMatch.frame.contains(frame) &&
+                !frame.isEmpty && self.app.webViews.firstMatch.frame.contains(centre) &&
                 Date().timeIntervalSince(stableSince) >= 1
         }, object: element)
         guard XCTWaiter.wait(for: [settled], timeout: 10) == .completed else {
@@ -461,7 +462,7 @@ final class LifeAdminUITests: XCTestCase {
         }
     }
 
-    func testNativeBackupRoundTripAndCancellationPreserveRecords() throws {
+    func testNativeBackupExportAndCancellationPreserveRecords() throws {
         // Cold simulator startup may wait on OS navigation services before
         // loading the bundled page. Log the initial customer-visible wait.
         let initialLaunchStarted = Date()
@@ -518,11 +519,16 @@ final class LifeAdminUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts[
             "Backup export completed. Check the chosen file before relying on this copy."
         ].waitForExistence(timeout: 15))
+    }
 
-        // Restart at the top, then delete the bill and its associated plan.
-        app.terminate()
+    func testNativeBackupRestorePreservesRecords() throws {
         app.launch()
         assertWorkspaceReady()
+        let open = app.buttons["Open plan"]
+        reveal(open)
+        XCTAssertTrue(app.staticTexts["CI sample subscription"].exists)
+        XCTAssertTrue(app.otherElements["Your bills (1)"].exists)
+        XCTAssertTrue(app.otherElements["Saved plans (1)"].exists)
         let delete = app.buttons["Delete bill"]
         revealBillAction("Delete bill")
         delete.tap()
@@ -549,11 +555,17 @@ final class LifeAdminUITests: XCTestCase {
         XCTAssertTrue(app.otherElements["Saved plans (1)"].exists)
         open.tap()
         XCTAssertTrue(app.buttons["Copy plan"].waitForExistence(timeout: 5))
+    }
 
-        // Records created after export must survive a declined replacement.
-        app.terminate()
+    func testNativeBackupReplacementPreservesLaterRecords() throws {
         app.launch()
         assertWorkspaceReady()
+        let open = app.buttons["Open plan"]
+        reveal(open)
+        XCTAssertTrue(app.staticTexts["CI sample subscription"].exists)
+        XCTAssertTrue(app.otherElements["Your bills (1)"].exists)
+        XCTAssertTrue(app.otherElements["Saved plans (1)"].exists)
+        // Records created after export must survive a declined replacement.
         addSubscription(named: "After backup")
         app.terminate()
         app.launch()
@@ -593,7 +605,6 @@ final class LifeAdminUITests: XCTestCase {
         open.tap()
         XCTAssertTrue(app.buttons["Copy plan"].waitForExistence(timeout: 5))
     }
-
     func testNativeBackupRejectsInvalidFiles() throws {
         // The host creates these synthetic files beside the real export only
         // after the round-trip test and its complete-record check pass.

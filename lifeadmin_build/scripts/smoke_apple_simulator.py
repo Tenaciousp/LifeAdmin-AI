@@ -39,6 +39,21 @@ def sim(*args, timeout=60):
 
 
 
+def retryable_xctest_infrastructure_stall(output, method):
+    # A 0-test summary can follow a real timeout after UI actions changed data.
+    started = f"Test Case '-[LifeAdminUITests.LifeAdminUITests {method}]' started." in output
+    if started:
+        return False
+    return (
+        ("Restarting after unexpected exit, crash, or test timeout" in output
+         and "Executed 0 tests" in output
+         and "Executed 1 test" not in output
+         and "error: -[" not in output)
+        or ("Timed out while launching application via Xcode" in output
+            and "XCTAssert" not in output)
+        or "error: unexpected service error: The Xcode build system has crashed" in output
+    )
+
 def run_ui_test(device, evidence, method, log_name, result_path, execution_allowance=900, process_timeout=1200):
     from capture_apple_network import capture_snapshot
 
@@ -67,16 +82,7 @@ def run_ui_test(device, evidence, method, log_name, result_path, execution_allow
                 return
             except subprocess.CalledProcessError:
                 output = attempt_log.read_text(errors="replace")
-                infrastructure_stall = (
-                    ("Restarting after unexpected exit, crash, or test timeout" in output
-                     and "Executed 0 tests" in output
-                     and "Executed 1 test" not in output
-                     and "error: -[" not in output)
-                    or ("Timed out while launching application via Xcode" in output
-                        and "XCTAssert" not in output)
-                    or "error: unexpected service error: The Xcode build system has crashed" in output
-                )
-                if not infrastructure_stall or attempt == 2:
+                if not retryable_xctest_infrastructure_stall(output, method) or attempt == 2:
                     raise
                 print(f"XCTest or Xcode service stalled; restarting disposable simulator (retry {attempt + 1}/2).", flush=True)
                 restart_simulator(device)
@@ -409,8 +415,8 @@ def main():
             if args.ui_tests:
                 print("Starting Apple interactive acceptance on a fresh installation.", flush=True)
                 run_ui_test(device, evidence,
-                            "testNativeBackupRoundTripAndCancellationPreserveRecords",
-                            "ui-tests.log", "apple-ui-tests.xcresult",
+                            "testNativeBackupExportAndCancellationPreserveRecords",
+                            "backup-export-ui-tests.log", "backup-export.xcresult",
                             execution_allowance=1200, process_timeout=1500)
                 container = Path(sim("get_app_container", device, bundle, "data"))
                 device_data = next(parent for parent in container.parents if parent.name == "data")
@@ -418,6 +424,18 @@ def main():
                            if path.is_file() and "lifeadmin-export-" not in str(path)]
                 if len(exports) != 1:
                     raise RuntimeError(f"Expected one exported JSON document, found {len(exports)}")
+                verification = verify_device_records(device, bundle, exports[0])
+                (evidence / "backup-round-trip.json").write_text(json.dumps(verification, indent=2) + "\n")
+                run_ui_test(device, evidence,
+                            "testNativeBackupRestorePreservesRecords",
+                            "backup-restore-ui-tests.log", "backup-restore.xcresult",
+                            execution_allowance=1200, process_timeout=1500)
+                verification = verify_device_records(device, bundle, exports[0])
+                (evidence / "backup-round-trip.json").write_text(json.dumps(verification, indent=2) + "\n")
+                run_ui_test(device, evidence,
+                            "testNativeBackupReplacementPreservesLaterRecords",
+                            "backup-replacement-ui-tests.log", "backup-replacement.xcresult",
+                            execution_allowance=1200, process_timeout=1500)
                 verification = verify_device_records(device, bundle, exports[0])
                 (evidence / "backup-round-trip.json").write_text(json.dumps(verification, indent=2) + "\n")
                 print("Complete exported/restored native records match.", flush=True)

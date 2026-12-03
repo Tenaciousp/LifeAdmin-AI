@@ -50,7 +50,7 @@ jobs:
           PYTHONPATH=artifacts/api-server python -m unittest discover -s artifacts/api-server/tests -p 'test_live_comparison.py' -v
 
       - name: Test Apple simulator runtime selection
-        run: python -m unittest discover -s scripts -p test_apple_simulator_runtime.py -v
+        run: python -m unittest discover -s scripts -p 'test_apple_simulator*.py' -v
 
       - name: Test Apple build profile boundaries
         run: python -m unittest discover -s scripts -p test_apple_build_profile.py -v
