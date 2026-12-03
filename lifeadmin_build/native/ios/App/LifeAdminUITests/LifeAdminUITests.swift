@@ -232,15 +232,18 @@ final class LifeAdminUITests: XCTestCase {
 
     private func closeKeyboard() {
         dismissKeyboardTutorial()
-        let hide = app.keyboards.buttons["Hide keyboard"]
-        if hide.exists {
-            XCTAssertTrue(hide.isHittable)
-            hide.tap()
-        } else {
-            let done = app.toolbars.buttons["Done"]
-            XCTAssertTrue(done.waitForExistence(timeout: 5))
-            XCTAssertTrue(done.isHittable)
+        // Prefer the form's input-accessory completion action. CI observed
+        // iPad animation synchronization stall immediately after Hide keyboard.
+        let done = app.toolbars.buttons["Done"].firstMatch
+        if done.exists && done.isHittable {
+            print("HOMEADMIN_KEYBOARD_DISMISS: toolbar Done")
             done.tap()
+        } else {
+            let hide = app.keyboards.buttons["Hide keyboard"]
+            XCTAssertTrue(hide.waitForExistence(timeout: 5))
+            XCTAssertTrue(hide.isHittable)
+            print("HOMEADMIN_KEYBOARD_DISMISS: system Hide keyboard fallback")
+            hide.tap()
         }
         let closed = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "exists == false"), object: app.keyboards.firstMatch)
