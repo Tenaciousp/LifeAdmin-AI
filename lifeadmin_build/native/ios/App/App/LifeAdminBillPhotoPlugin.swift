@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 import Capacitor
 
 @objc(LifeAdminBillPhotoPlugin)
-public class LifeAdminBillPhotoPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControllerDelegate, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+public class LifeAdminBillPhotoPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControllerDelegate, UIImagePickerControllerDelegate, UINavigationControllerDelegate, UIAdaptivePresentationControllerDelegate {
     public let identifier = "LifeAdminBillPhotoPlugin"
     public let jsName = "LifeAdminBillPhoto"
     public let pluginMethods: [CAPPluginMethod] = [CAPPluginMethod(name: "readBillPhoto", returnType: CAPPluginReturnPromise)]
@@ -33,6 +33,7 @@ public class LifeAdminBillPhotoPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerView
                 let picker = PHPickerViewController(configuration: configuration)
                 picker.delegate = self
                 controller.present(picker, animated: true)
+                picker.presentationController?.delegate = self
             } else {
                 guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
                     self.finish(["status": "unavailable"]); return
@@ -47,10 +48,15 @@ public class LifeAdminBillPhotoPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerView
                         picker.cameraCaptureMode = .photo
                         picker.delegate = self
                         controller.present(picker, animated: true)
+                picker.presentationController?.delegate = self
                     }
                 }
             }
         }
+    }
+
+    public func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+        finish(["status": "cancelled"])
     }
 
     public func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
@@ -83,17 +89,19 @@ public class LifeAdminBillPhotoPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerView
     public func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
         picker.dismiss(animated: true)
         guard let image = info[.originalImage] as? UIImage else { finish(["status": "unreadable"]); return }
-        let ratio = min(1, 3000 / max(image.size.width, image.size.height))
-        let size = CGSize(width: image.size.width * ratio, height: image.size.height * ratio)
-        guard size.width > 0, size.height > 0 else { finish(["status": "unreadable"]); return }
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        // Drawing applies the camera orientation without saving to the photo library.
-        let normalized = UIGraphicsImageRenderer(size: size, format: format).image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
-        guard let cgImage = normalized.cgImage else { finish(["status": "unreadable"]); return }
         let requestToken = token
         startTimeout(requestToken)
-        DispatchQueue.global(qos: .userInitiated).async { self.recognize(cgImage, requestToken) }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let ratio = min(1, 3000 / max(image.size.width, image.size.height))
+            let size = CGSize(width: image.size.width * ratio, height: image.size.height * ratio)
+            guard size.width > 0, size.height > 0 else { self.complete(["status": "unreadable"], requestToken); return }
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            // Drawing applies the camera orientation without saving to the photo library.
+            let normalized = UIGraphicsImageRenderer(size: size, format: format).image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
+            guard let cgImage = normalized.cgImage else { self.complete(["status": "unreadable"], requestToken); return }
+            self.recognize(cgImage, requestToken)
+        }
     }
 
     private func recognize(_ image: CGImage, _ requestToken: UUID?) {
