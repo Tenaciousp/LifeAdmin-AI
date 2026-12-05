@@ -1017,6 +1017,12 @@ final class LifeAdminUITests: XCTestCase {
         XCTAssertTrue(review.waitForExistence(timeout: 60), "Vision must return to bill review")
         XCTAssertEqual(app.textFields["Provider"].value as? String, "Sky")
         XCTAssertEqual(app.textFields["Monthly amount (GBP)"].value as? String, "89.00")
+        let nextPage = app.buttons["Choose another page"]
+        reveal(nextPage)
+        nextPage.tap()
+        selectSyntheticBillPhoto()
+        XCTAssertTrue(app.staticTexts["Page read. Check the details below. Existing values were kept."].waitForExistence(timeout: 75))
+        XCTAssertEqual(app.textFields["Provider"].value as? String, "Sky")
         let apply = app.buttons["Apply reviewed details to bill form"]
         XCTAssertFalse(apply.isEnabled, "Review requires explicit confirmation")
         let cancelReview = app.buttons["Cancel and enter manually"]
