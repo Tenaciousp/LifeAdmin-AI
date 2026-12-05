@@ -5,7 +5,7 @@ import type {IntakeFields} from './lib/offline/bill-intake.mjs';
 import {LoadingSpinner} from './Feedback';
 
 const photo = registerPlugin<{readBillPhoto(input:{source:'photos'|'camera'}):Promise<unknown>}>('LifeAdminBillPhoto');
-export default function BillPhotoIntake({onReview,onBusy,additional=false}:{additional?:boolean;onBusy:(busy:boolean)=>void;onReview:(fields:IntakeFields)=>void}) {
+export default function BillPhotoIntake({onReview,onBusy,additional=false}:{additional?:boolean;onBusy:(busy:boolean)=>void;onReview:(fields:IntakeFields)=>boolean|void}) {
   const active = useRef(false);
   const [busy,setBusy] = useState(false);
   const [message,setMessage] = useState('');
@@ -18,8 +18,8 @@ export default function BillPhotoIntake({onReview,onBusy,additional=false}:{addi
       const result = await readBillPhoto(photo,source);
       if (result.status === 'cancelled') setMessage('Photo selection cancelled. Your bill details are unchanged.');
       else {
-        onReview(result.fields);
-        if (additional) setMessage('Page read. Check the details below. Existing values were kept.');
+        const accepted = onReview(result.fields);
+        if (additional && accepted !== false) setMessage('Page read. Check the details below. Existing values were kept.');
       }
     } catch (failure) {
       // Native errors are not displayed: file paths and image content do not belong in the UI.

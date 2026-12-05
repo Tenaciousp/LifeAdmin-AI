@@ -180,3 +180,15 @@ test('identity learned on a later page survives correction for a third same-bill
  const third=mergeBillPage({...second.fields,amount:'85.00'},{provider:'Sky',amount:'89.00',contract_end_date:'',one_off_fee:'15.00'},new Set(['amount']),second.identity);
  assert.equal(third.conflict,'');assert.equal(third.fields.amount,'85.00');assert.equal(third.fields.one_off_fee,'15.00');
 });
+
+test('conflict response is not announced as a successfully read page',async()=>{
+ const source=fs.readFileSync(new URL('../../BillPhotoIntake.tsx',import.meta.url),'utf8');
+ const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText;
+ let index=0;const states=[],refs=[],exports={};
+ vm.runInNewContext(compiled,{exports,require:name=>name==='react'?{
+  useState:initial=>{const i=index++;if(!(i in states))states[i]=initial;return [states[i],v=>states[i]=v];},
+  useRef:initial=>{const i=refs.length;if(!refs[i])refs[i]={current:initial};return refs[i];}
+ }:name==='@capacitor/core'?{Capacitor:{getPlatform:()=> 'ios',isPluginAvailable:()=>true},registerPlugin:()=>({readBillPhoto:async()=>({status:'recognized',fields})})}:name.includes('bill-intake')?{readBillPhoto:async(_bridge)=>({status:'review',fields})}:name.includes('Feedback')?{LoadingSpinner:()=>null}:require(name)});
+ const tree=exports.default({additional:true,onBusy(){},onReview(){return false;}});
+ assert.doesNotMatch(JSON.stringify(tree),/Page read/);
+});
