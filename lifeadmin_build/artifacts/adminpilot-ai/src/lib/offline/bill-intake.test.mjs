@@ -162,3 +162,21 @@ test('additional-page review resets consent and blocks apply while reading',()=>
  assert.equal(nodes.find(n=>n.type==='input'&&n.props.type==='checkbox').props.checked,false);
  assert.equal(nodes.find(n=>n.type==='input'&&n.props.type==='date').props.value,'2027-05-05');
 });
+
+test('cleared identity fields reject incompatible pages and preserve candidate values',()=>{
+ const identity={provider:'Sky',amount:'89.00',contract_end_date:'',one_off_fee:''};
+ for(const [key,previous,page] of [
+ ['provider',{...identity,provider:''},{provider:'Virgin Media',amount:'89.00',contract_end_date:'2027-03-31',one_off_fee:'15.00'}],
+ ['amount',{...identity,amount:''},{provider:'Sky',amount:'99.00',contract_end_date:'2027-03-31',one_off_fee:'15.00'}]
+ ]) {
+  const result=mergeBillPage(previous,page,new Set([key]),identity);
+  assert.ok(result.conflict);assert.deepEqual(result.fields,previous);
+  assert.equal(result.fields.contract_end_date,'');assert.equal(result.fields.one_off_fee,'');
+ }
+});
+test('identity learned on a later page survives correction for a third same-bill page',()=>{
+ const first=mergeBillPage({provider:'',amount:'',contract_end_date:'2027-03-31',one_off_fee:''},{provider:'',amount:'',contract_end_date:'2027-03-31',one_off_fee:''});
+ const second=mergeBillPage(first.fields,{provider:'Sky',amount:'89.00',contract_end_date:'',one_off_fee:''},new Set(),first.identity);
+ const third=mergeBillPage({...second.fields,amount:'85.00'},{provider:'Sky',amount:'89.00',contract_end_date:'',one_off_fee:'15.00'},new Set(['amount']),second.identity);
+ assert.equal(third.conflict,'');assert.equal(third.fields.amount,'85.00');assert.equal(third.fields.one_off_fee,'15.00');
+});

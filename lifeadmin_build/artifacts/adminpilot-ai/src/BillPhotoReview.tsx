@@ -11,15 +11,17 @@ export default function BillPhotoReview({candidates,onApply,onCancel,onBusy}:{on
   const [error,setError]=useState('');
   const [conflict,setConflict]=useState('');
   const [edited,setEdited]=useState<Set<keyof IntakeFields>>(new Set());
+  const [identity,setIdentity]=useState<IntakeFields>({...candidates});
   useEffect(() => { const heading=document.getElementById('bill-photo-review-heading'); heading?.focus(); heading?.scrollIntoView({behavior:'auto',block:'start'}); }, []);
   const labels:Record<keyof IntakeFields,string>={provider:'Provider',amount:'Monthly amount (GBP)',contract_end_date:'Contract end date (optional)',one_off_fee:'Separate one-off fee (GBP, optional)'};
   return <form aria-label="Review extracted bill details" onSubmit={event=>{event.preventDefault();if(busy)return;try {onApply(confirmBillReview(fields,confirmed));}catch {setError('Check every field and confirm your review before applying.');}}}>
     <h2 id="bill-photo-review-heading" tabIndex={-1} className="text-xl font-bold focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-700">Check the bill details</h2>
     <p>Check each value against your bill. Provider and monthly amount are required. Leave an unknown contract date or one-off fee blank. Account references and the original image or text are excluded. Applying these details fills the bill form; use its save action to store the bill.</p>
     <BillPhotoIntake additional onBusy={value=>{setBusy(value);if(value)setConfirmed(false);onBusy(value);}} onReview={page=>{
-      const result=mergeBillPage(fields,page,edited,candidates);
+      const result=mergeBillPage(fields,page,edited,identity);
       if(result.conflict){setConflict(result.conflict);setConfirmed(false);setError('');return;}
       setFields(result.fields);
+      setIdentity(result.identity);
       setConflict('');
       setConfirmed(false);
       setError('');

@@ -10,5 +10,5 @@ export function mergeBillPage(
   previous: IntakeFields,
   page: IntakeFields,
   edited?: ReadonlySet<keyof IntakeFields>,
-  firstPage?: IntakeFields
-): {fields: IntakeFields; conflict: string};
+  identity?: IntakeFields
+): {fields: IntakeFields; identity: IntakeFields; conflict: string};
