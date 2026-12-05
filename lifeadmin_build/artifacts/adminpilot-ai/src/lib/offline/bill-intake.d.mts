@@ -5,3 +5,10 @@ export function confirmBillReview(fields: IntakeFields, confirmed: boolean): Int
 export function applyReviewedBill(existing: Record<string,string>, fields: IntakeFields, confirmed: boolean): Record<string,string>;
 
 export function readBillPhoto(bridge: {readBillPhoto(input:{source:'photos'|'camera'}):Promise<unknown>}, source:'photos'|'camera'):Promise<{status:'review'|'cancelled';fields:IntakeFields}>;
+
+export function mergeBillPage(
+  previous: IntakeFields,
+  page: IntakeFields,
+  edited?: ReadonlySet<keyof IntakeFields>,
+  firstPage?: IntakeFields
+): {fields: IntakeFields; conflict: string};
