@@ -44,14 +44,14 @@ export function confirmBillReview(fields, confirmed) {
 }
 
 // Merge a later page only when it belongs to the same bill. Touched fields, including deliberate clears, stay untouched.
-export function mergeBillPage(previous, page, edited = new Set()) {
+export function mergeBillPage(previous, page, edited = new Set(), firstPage = previous) {
   const normalize = value => typeof value === 'string' ? value.trim().toLocaleLowerCase('en-GB') : '';
   const oldProvider = normalize(previous?.provider), newProvider = normalize(page?.provider);
-  if (oldProvider && newProvider && oldProvider !== newProvider) {
+  if (oldProvider && newProvider && oldProvider !== newProvider && !(edited.has('provider') && normalize(firstPage.provider) === newProvider)) {
     return {fields:previous, conflict:'This page shows a different provider. Start a separate bill instead of combining its details.'};
   }
   const oldAmount = amount(previous?.amount), newAmount = amount(page?.amount);
-  if (oldAmount && newAmount && oldAmount !== newAmount) {
+  if (oldAmount && newAmount && oldAmount !== newAmount && !(edited.has('amount') && amount(firstPage.amount) === newAmount)) {
     return {fields:previous, conflict:'This page shows a different monthly amount. Check it as a separate bill instead of combining details.'};
   }
   const fields = {...previous};

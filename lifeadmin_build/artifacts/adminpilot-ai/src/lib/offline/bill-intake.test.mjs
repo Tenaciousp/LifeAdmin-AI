@@ -45,7 +45,7 @@ test('review component edits reset consent, explicit confirmation applies only s
  vm.runInNewContext(compiled,{exports,document:{getElementById:id=>id==='bill-photo-review-heading'?heading:null},require:name=>name==='react'?{
   useState:initial=>{const i=index++;if(!(i in states))states[i]=initial;return [states[i],value=>{states[i]=value;}];},
   useEffect:effect=>{if(!mounted)effects.push(effect);}
- }:name.includes('BillPhotoIntake')?{default:()=>null}:name.includes('bill-intake')?{confirmBillReview}:require(name)});
+ }:name.includes('BillPhotoIntake')?{default:()=>null}:name.includes('bill-intake')?{confirmBillReview,mergeBillPage}:require(name)});
  const render=()=>{index=0;const tree=exports.default({candidates:fields,onApply:v=>applied.push(v),onCancel:()=>cancelled++});const nodes=[];const visit=n=>{if(Array.isArray(n))n.forEach(visit);else if(n?.props){nodes.push(n);visit(n.props.children);}};visit(tree);effects.splice(0).forEach(effect=>effect());mounted=true;return nodes;};
  let nodes=render();assert.deepEqual(focusEvents,['focus','start']);nodes.find(n=>n.type==='form').props.onSubmit({preventDefault(){}});assert.equal(applied.length,0);
  nodes=render();nodes.find(n=>n.type==='input'&&n.props.type==='checkbox').props.onChange({target:{checked:true}});
@@ -121,7 +121,7 @@ test('distinct synthetic pages add a missing field while preserving corrected va
  const first={provider:'Fictional Energy',amount:'89.00',contract_end_date:'',one_off_fee:'20.00'};
  const corrected={...first,amount:'88.00',one_off_fee:''};
  const page2={provider:'Fictional Energy',amount:'89.00',contract_end_date:'2027-05-05',one_off_fee:'25.00'};
- const merged=mergeBillPage(corrected,page2,new Set(['amount','one_off_fee']));
+ const merged=mergeBillPage(corrected,page2,new Set(['amount','one_off_fee']),first);
  assert.equal(merged.conflict,'');
  assert.deepEqual(merged.fields,{...corrected,contract_end_date:'2027-05-05'});
 });
@@ -145,12 +145,13 @@ test('additional-page review resets consent and blocks apply while reading',()=>
  vm.runInNewContext(compiled,{exports,document:{getElementById:()=>null},require:name=>name==='react'?{
   useState:initial=>{const i=index++;if(!(i in states))states[i]=initial;return [states[i],value=>{states[i]=typeof value==='function'?value(states[i]):value;}];},
   useEffect:()=>{}
- }:name.includes('BillPhotoIntake')?{default:props=>{intakeProps=props;return null;}}:name.includes('bill-intake')?{confirmBillReview}:require(name)});
+ }:name.includes('BillPhotoIntake')?{default:props=>{intakeProps=props;return null;}}:name.includes('bill-intake')?{confirmBillReview,mergeBillPage}:require(name)});
  const candidates={provider:'Fictional Energy',amount:'89.00',contract_end_date:'',one_off_fee:''};
  const render=()=>{index=0;const tree=exports.default({candidates,onApply:value=>applied.push(value),onCancel(){},onBusy(){}});const nodes=[];const visit=n=>{if(Array.isArray(n))n.forEach(visit);else if(n?.props){nodes.push(n);visit(n.props.children);}};visit(tree);return nodes;};
  let nodes=render();
  nodes.find(n=>n.type==='input'&&n.props.type==='checkbox').props.onChange({target:{checked:true}});
  nodes=render();assert.equal(nodes.find(n=>n.type==='input'&&n.props.type==='checkbox').props.checked,true);
+ intakeProps=nodes.find(n=>n.props.additional).props;
  intakeProps.onBusy(true);nodes=render();
  assert.equal(nodes.find(n=>n.type==='button'&&String(n.props.children).includes('Apply')).props.disabled,true);
  nodes.find(n=>n.type==='form').props.onSubmit({preventDefault(){}});

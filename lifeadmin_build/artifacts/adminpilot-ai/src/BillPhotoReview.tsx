@@ -17,7 +17,7 @@ export default function BillPhotoReview({candidates,onApply,onCancel,onBusy}:{on
     <h2 id="bill-photo-review-heading" tabIndex={-1} className="text-xl font-bold focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-700">Check the bill details</h2>
     <p>Check each value against your bill. Provider and monthly amount are required. Leave an unknown contract date or one-off fee blank. Account references and the original image or text are excluded. Applying these details fills the bill form; use its save action to store the bill.</p>
     <BillPhotoIntake additional onBusy={value=>{setBusy(value);if(value)setConfirmed(false);onBusy(value);}} onReview={page=>{
-      const result=mergeBillPage(fields,page,edited);
+      const result=mergeBillPage(fields,page,edited,candidates);
       if(result.conflict){setConflict(result.conflict);setConfirmed(false);setError('');return;}
       setFields(result.fields);
       setConflict('');
