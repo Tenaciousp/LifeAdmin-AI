@@ -43,6 +43,25 @@ export function confirmBillReview(fields, confirmed) {
   return {...safe, currency:'GBP', billing_frequency:'Monthly'};
 }
 
+// Merge a later page only when it belongs to the same bill. Touched fields, including deliberate clears, stay untouched.
+export function mergeBillPage(previous, page, edited = new Set()) {
+  const normalize = value => typeof value === 'string' ? value.trim().toLocaleLowerCase('en-GB') : '';
+  const oldProvider = normalize(previous?.provider), newProvider = normalize(page?.provider);
+  if (oldProvider && newProvider && oldProvider !== newProvider) {
+    return {fields:previous, conflict:'This page shows a different provider. Start a separate bill instead of combining its details.'};
+  }
+  const oldAmount = amount(previous?.amount), newAmount = amount(page?.amount);
+  if (oldAmount && newAmount && oldAmount !== newAmount) {
+    return {fields:previous, conflict:'This page shows a different monthly amount. Check it as a separate bill instead of combining details.'};
+  }
+  const fields = {...previous};
+  for (const key of ['provider','amount','contract_end_date','one_off_fee']) {
+    if (edited.has(key)) continue;
+    if (!fields[key] && page?.[key]) fields[key] = page[key];
+  }
+  return {fields, conflict:''};
+}
+
 // Apply only reviewed values to an unsaved form; preserve unrelated user-entered fields.
 export function applyReviewedBill(existing, fields, confirmed) {
   const safe = confirmBillReview(fields, confirmed);
