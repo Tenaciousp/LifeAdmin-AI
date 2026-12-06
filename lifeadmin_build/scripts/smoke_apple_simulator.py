@@ -127,6 +127,11 @@ def prepare_bill_photos(device, photo_fixtures):
         # Non-timeout errors and later recognition/data assertions remain fatal.
 
 
+def prepare_bill_photo(device, photo_fixture):
+    # Preserve the single-fixture helper contract used by simulator selector tests.
+    prepare_bill_photos(device, [photo_fixture])
+
+
 def create_invalid_backups(export_path):
     original = json.loads(export_path.read_text())
     folder = export_path.parent

@@ -1053,7 +1053,8 @@ final class LifeAdminUITests: XCTestCase {
         afterTree.name = "Second Photos picker after cancellation action"
         afterTree.lifetime = .keepAlways
         add(afterTree)
-        print("HOMEADMIN_PICKER_CANCEL_RESULT: pickerDismissed=\(pickerDismissed) cancellationStatusVisible=\(app.staticTexts[\"Photo selection cancelled. Your bill details are unchanged.\"].exists)")
+        let cancellationStatusVisible = app.staticTexts["Photo selection cancelled. Your bill details are unchanged."].exists
+        print("HOMEADMIN_PICKER_CANCEL_RESULT: pickerDismissed=\(pickerDismissed) cancellationStatusVisible=\(cancellationStatusVisible)")
         XCTAssertTrue(pickerDismissed, "Photos navigation and gallery must disappear after second-page picker cancellation")
         XCTAssertTrue(app.staticTexts["Photo selection cancelled. Your bill details are unchanged."].waitForExistence(timeout: 10), "Cancelling the second-page picker must preserve the current review")
         XCTAssertEqual(amount.value as? String, "85.00", "Cancelling the second picker must preserve the corrected amount")
