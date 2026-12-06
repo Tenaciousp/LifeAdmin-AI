@@ -1,5 +1,7 @@
 // Concatenated after BillPhotoFields.swift and executed on the macOS CI runner.
 import AppKit
+import ImageIO
+import UniformTypeIdentifiers
 import Vision
 
 func require(_ condition: @autoclosure () -> Bool, _ description: String) {
@@ -23,7 +25,7 @@ require(BillPhotoFields.extract("Contract end date: 01/02/2027")["contract_end_d
 require(BillPhotoFields.extract("Sky\nMonthly cost: £89 per month")["provider"] == "Sky", "Exact provider heading")
 require(BillPhotoFields.extract("PRIVATE ADDRESS\nAccount reference: ABC123").values.allSatisfy({ $0.isEmpty }), "No identifiers guessed as provider")
 require(BillPhotoFields.extract(String(repeating: "x", count: 20001)).values.allSatisfy({ $0.isEmpty }), "Bound raw text")
-func recognizeAndWrite(_ text: String, expectedFields: [String:String], filename: String) throws {
+func recognizeAndWrite(_ text: String, expectedFields: [String:String], filename: String, captureYear: Int? = nil) throws {
     let size = NSSize(width: 900, height: 560)
     let image = NSImage(size: size)
     image.lockFocus()
@@ -41,9 +43,16 @@ func recognizeAndWrite(_ text: String, expectedFields: [String:String], filename
     try VNImageRequestHandler(cgImage:cgImage,options:[:]).perform([request])
     let recognized = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator:"\n")
     require(BillPhotoFields.extract(recognized) == expectedFields, "Real Vision extracts the expected synthetic bill fields for \(filename)")
-    let png = NSBitmapImageRep(cgImage:cgImage).representation(using:.png,properties:[:])!
     let folder = ProcessInfo.processInfo.environment["RUNNER_TEMP"] ?? NSTemporaryDirectory()
-    try png.write(to:URL(fileURLWithPath:folder).appendingPathComponent(filename))
+    let url = URL(fileURLWithPath:folder).appendingPathComponent(filename)
+    if let year = captureYear {
+        let stamp = "\(year):06:15 12:00:00"
+        guard let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else { fatalError("Create dated bill fixture") }
+        CGImageDestinationAddImage(dest, cgImage, [kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: stamp, kCGImagePropertyExifDateTimeDigitized: stamp]] as CFDictionary)
+        require(CGImageDestinationFinalize(dest), "Write dated bill fixture")
+    } else {
+        try NSBitmapImageRep(cgImage:cgImage).representation(using:.png,properties:[:])!.write(to:url)
+    }
 }
 try recognizeAndWrite(fixture, expectedFields:expected, filename:"homeadmin-synthetic-bill.png")
 let pageOne = """
@@ -53,7 +62,7 @@ Total due: £109.00
 """
 let pageOneExpected = ["provider":"Sky", "amount":"89.00", "contract_end_date":"", "one_off_fee":""]
 require(BillPhotoFields.extract(pageOne) == pageOneExpected, "First synthetic page has only the provider and monthly amount")
-try recognizeAndWrite(pageOne, expectedFields:pageOneExpected, filename:"homeadmin-synthetic-bill-page-1.png")
+try recognizeAndWrite(pageOne, expectedFields:pageOneExpected, filename:"homeadmin-synthetic-bill-page-1.jpg", captureYear:2011)
 let pageTwo = """
 Provider: Sky
 Monthly price: £89.00
@@ -62,5 +71,5 @@ One-off fee: £15.00
 """
 let pageTwoExpected = ["provider":"Sky", "amount":"89.00", "contract_end_date":"2027-03-31", "one_off_fee":"15.00"]
 require(BillPhotoFields.extract(pageTwo) == pageTwoExpected, "Second synthetic page contains the missing date and fee")
-try recognizeAndWrite(pageTwo, expectedFields:pageTwoExpected, filename:"homeadmin-synthetic-bill-page-2.png")
+try recognizeAndWrite(pageTwo, expectedFields:pageTwoExpected, filename:"homeadmin-synthetic-bill-page-2.jpg", captureYear:2012)
 print("Bill photo field checks and real Vision recognition passed for the full fixture and two distinct synthetic pages; no OCR text logged.")

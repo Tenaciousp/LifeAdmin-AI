@@ -108,10 +108,7 @@ def boot_simulator(device):
 
 
 def prepare_bill_photos(device, photo_fixtures):
-    # Import directly in a fixed sequence. The interactive test selects the two
-    # newest imported thumbnails by index, then asserts their extracted values.
-    # Full fixture first, page two second, page one last, so the first page is
-    # newest and the complementary page is the next thumbnail.
+    # The picker test identifies each dated page independently of import order.
     for photo_fixture in photo_fixtures:
         for attempt in range(2):
             try:
@@ -388,10 +385,9 @@ def main():
             with capture_network("preflight"):
                 fixture = prepare_accessibility_fixture(device, bundle, evidence, fixture_text)
                 fixture_folder = Path(os.environ["RUNNER_TEMP"])
-                full_fixture = fixture_folder / "homeadmin-synthetic-bill.png"
-                page_two_fixture = fixture_folder / "homeadmin-synthetic-bill-page-2.png"
-                page_one_fixture = fixture_folder / "homeadmin-synthetic-bill-page-1.png"
-                photo_fixtures = [full_fixture, page_two_fixture, page_one_fixture]
+                page_two_fixture = fixture_folder / "homeadmin-synthetic-bill-page-2.jpg"
+                page_one_fixture = fixture_folder / "homeadmin-synthetic-bill-page-1.jpg"
+                photo_fixtures = [page_two_fixture, page_one_fixture]
                 for photo_fixture in photo_fixtures:
                     if not photo_fixture.is_file():
                         raise RuntimeError(f"Synthetic bill photo fixture is missing: {photo_fixture.name}")

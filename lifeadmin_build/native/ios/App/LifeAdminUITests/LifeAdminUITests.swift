@@ -996,13 +996,11 @@ final class LifeAdminUITests: XCTestCase {
     }
 
     private func syntheticBillPhoto(at index: Int = 0) -> XCUIElement {
-        // The iPad picker also exposes collection cells for sidebar albums.
-        // The two synthetic pages are imported consecutively after the full
-        // fixture, with page one newest and page two next. Content assertions
-        // below ensure the indexed thumbnail matches the intended page.
-        let photo = app.images.matching(identifier: "PXGGridLayout-Info")
-            .matching(NSPredicate(format: "label BEGINSWITH %@", "Photo,"))
-            .element(boundBy: index)
+        // Photos exposes the capture date in each thumbnail's accessibility label.
+        let year = index == 0 ? "2011" : "2012"
+        let photo = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "PXGGridLayout-Info", year))
+            .firstMatch
         // A newly migrated simulator can show only PHPicker's Loading view.
         // Require a ready grid before cancellation or selecting the fixture.
         var ready = photo.waitForExistence(timeout: 60)
@@ -1019,7 +1017,7 @@ final class LifeAdminUITests: XCTestCase {
                 add(stalled)
                 app.buttons["Cancel"].firstMatch.tap()
                 XCTAssertTrue(app.staticTexts["Photo selection cancelled. Your bill details are unchanged."].waitForExistence(timeout: 10))
-                tapSettledControl(app.buttons["Choose bill photo"])
+                tapSettledControl(app.buttons[index == 0 ? "Choose bill photo" : "Choose another page"])
                 ready = photo.waitForExistence(timeout: 60)
             }
         }
