@@ -62,7 +62,7 @@ Total due: £109.00
 """
 let pageOneExpected = ["provider":"Sky", "amount":"89.00", "contract_end_date":"", "one_off_fee":""]
 require(BillPhotoFields.extract(pageOne) == pageOneExpected, "First synthetic page has only the provider and monthly amount")
-try recognizeAndWrite(pageOne, expectedFields:pageOneExpected, filename:"homeadmin-synthetic-bill-page-1.jpg", captureYear:2011)
+try recognizeAndWrite(pageOne, expectedFields:pageOneExpected, filename:"homeadmin-synthetic-bill-page-1.jpg", captureYear:1991)
 let pageTwo = """
 Provider: Sky
 Monthly price: £89.00
@@ -71,5 +71,5 @@ One-off fee: £15.00
 """
 let pageTwoExpected = ["provider":"Sky", "amount":"89.00", "contract_end_date":"2027-03-31", "one_off_fee":"15.00"]
 require(BillPhotoFields.extract(pageTwo) == pageTwoExpected, "Second synthetic page contains the missing date and fee")
-try recognizeAndWrite(pageTwo, expectedFields:pageTwoExpected, filename:"homeadmin-synthetic-bill-page-2.jpg", captureYear:2012)
+try recognizeAndWrite(pageTwo, expectedFields:pageTwoExpected, filename:"homeadmin-synthetic-bill-page-2.jpg", captureYear:1992)
 print("Bill photo field checks and real Vision recognition passed for the full fixture and two distinct synthetic pages; no OCR text logged.")

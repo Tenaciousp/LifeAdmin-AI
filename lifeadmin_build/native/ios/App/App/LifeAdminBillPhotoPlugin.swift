@@ -28,6 +28,7 @@ public class LifeAdminBillPhotoPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerView
             self.token = UUID()
             if source == "photos" {
                 var configuration = PHPickerConfiguration()
+                configuration.preferredAssetRepresentationMode = .current
                 configuration.filter = .images
                 configuration.selectionLimit = 1
                 let picker = PHPickerViewController(configuration: configuration)
@@ -77,7 +78,9 @@ public class LifeAdminBillPhotoPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerView
                   ] as CFDictionary) else {
                 self.complete(["status": "unreadable"], requestToken); return
             }
-            self.recognize(image, requestToken)
+            DispatchQueue.global(qos: .userInitiated).async {
+                self.recognize(image, requestToken)
+            }
         }
     }
 
