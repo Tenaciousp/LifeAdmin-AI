@@ -995,6 +995,42 @@ final class LifeAdminUITests: XCTestCase {
         return nil
     }
 
+    private func replaceReviewAmount(_ field: XCUIElement, with value: String) {
+        reveal(field)
+        field.tap()
+        prepareKeyboard(for: field)
+
+        // iPadOS exposes Select All in the native edit menu; iPhone often
+        // accepts Command-A directly. Use the observed menu when present.
+        field.press(forDuration: 1)
+        let selectAll = app.menuItems.matching(
+            NSPredicate(format: "label ==[c] %@", "Select All")
+        ).firstMatch
+        let usedNativeMenu = selectAll.waitForExistence(timeout: 3)
+        if usedNativeMenu {
+            selectAll.tap()
+        } else {
+            field.typeKey("a", modifierFlags: .command)
+        }
+        field.typeText(value)
+
+        let changed = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in (field.value as? String) == value }, object: field)
+        XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 10), .completed,
+                       "The observed native edit action must replace the whole synthetic amount")
+        print("HOMEADMIN_SYNTHETIC_AMOUNT_EDIT: value=\(String(describing: field.value)) keyboard=\(app.keyboards.firstMatch.exists) nativeSelectAll=\(usedNativeMenu)")
+        closeKeyboard()
+        XCTAssertEqual(field.value as? String, value)
+    }
+
+    private func logSyntheticDateControl() -> XCUIElement {
+        let predicate = NSPredicate(format: "label CONTAINS[c] %@", "Contract end date")
+        let controls = app.webViews.firstMatch.descendants(matching: .any).matching(predicate)
+        let active = billDateControl()
+        print("HOMEADMIN_SYNTHETIC_DATE_CONTROL: count=\(controls.count) role=\(active.elementType) label=\(active.label) value=\(String(describing: active.value))")
+        return active
+    }
+
     private func syntheticBillPhoto(at index: Int = 0) -> XCUIElement {
         // Photos exposes the capture date in each thumbnail's accessibility label.
         let year = index == 0 ? "1991" : "1992"
@@ -1051,26 +1087,16 @@ final class LifeAdminUITests: XCTestCase {
         XCTAssertTrue(review.waitForExistence(timeout: 60), "Vision must return to bill review")
         let provider = app.textFields["Provider"]
         let amount = app.textFields["Monthly amount (GBP)"]
-        let endDate = billDateControl()
         let oneOffFee = app.textFields["Separate one-off fee (GBP, optional)"]
         XCTAssertEqual(provider.value as? String, "Sky")
         XCTAssertEqual(amount.value as? String, "89.00")
-        let emptyDate = endDate.value as? String
+        let dateBeforeSecondPage = billDateControl()
+        let emptyDate = dateBeforeSecondPage.value as? String
         XCTAssertTrue(emptyDate == nil || emptyDate == "" || emptyDate == "Contract end date (optional)", "Page one must leave the optional contract date blank")
         XCTAssertEqual(oneOffFee.value as? String, "")
-        // A customer correction must survive a same-bill OCR continuation.
-        reveal(amount)
-        amount.tap()
-        prepareKeyboard(for: amount)
-        // WebKit may place the caret before the first digit after a tap.
-        // Select the complete value before replacing it, independent of caret position.
-        amount.typeKey("a", modifierFlags: .command)
-        amount.typeText("85.00")
-        let corrected = XCTNSPredicateExpectation(
-            predicate: NSPredicate { _, _ in (amount.value as? String) == "85.00" }, object: amount)
-        XCTAssertEqual(XCTWaiter.wait(for: [corrected], timeout: 10), .completed)
-        closeKeyboard()
-        XCTAssertEqual(amount.value as? String, "85.00")
+
+        // Verify a real native edit replaces £89 with £85 regardless of caret position.
+        replaceReviewAmount(amount, with: "85.00")
         let nextPage = app.buttons["Choose another page"]
         reveal(nextPage)
         nextPage.tap()
@@ -1081,31 +1107,62 @@ final class LifeAdminUITests: XCTestCase {
         cancelPicker.tap()
         XCTAssertTrue(app.staticTexts["Photo selection cancelled. Your bill details are unchanged."].waitForExistence(timeout: 10), "Cancelling the second-page picker must preserve the current review")
         XCTAssertEqual(amount.value as? String, "85.00", "Cancelling the second picker must preserve the corrected amount")
-        XCTAssertEqual(endDate.value as? String, emptyDate, "Cancelling the second picker must preserve the original empty date")
+        XCTAssertEqual(billDateControl().value as? String, emptyDate, "Cancelling the second picker must preserve the original empty date")
         XCTAssertEqual(oneOffFee.value as? String, "")
+
         reveal(nextPage)
         nextPage.tap()
+        let firstReadStarted = Date()
         selectSyntheticBillPhoto(at: 1)
-        XCTAssertTrue(app.staticTexts["Page read. Check the details below. Existing values were kept."].waitForExistence(timeout: 75))
+        let firstPageReadStatus = app.staticTexts["Page read. Check the details below. Existing values were kept."]
+        let firstPageReadReady = firstPageReadStatus.waitForExistence(timeout: 75)
+        print("HOMEADMIN_SYNTHETIC_PAGE_2_STAGE: elapsed=\(Int(Date().timeIntervalSince(firstReadStarted)))s ready=\(firstPageReadReady)")
+        XCTAssertTrue(firstPageReadReady, "Second distinct synthetic page should return to review")
         XCTAssertEqual(provider.value as? String, "Sky")
         XCTAssertEqual(amount.value as? String, "85.00", "Second-page OCR must not overwrite a corrected monthly amount")
-        XCTAssertEqual(normalizedReviewDate(endDate), "2027-03-31", "Second distinct page must add the missing contract date regardless of display locale")
+        XCTAssertEqual(normalizedReviewDate(logSyntheticDateControl()), "2027-03-31", "Second distinct page must add the missing contract date regardless of display locale")
         XCTAssertEqual(oneOffFee.value as? String, "15.00", "Second distinct page must add the missing one-off fee")
-        print("HOMEADMIN_DISTINCT_SYNTHETIC_BILL_PAGES_PASS")
+
         let apply = app.buttons["Apply reviewed details to bill form"]
         XCTAssertFalse(apply.isEnabled, "Review requires explicit confirmation")
         let cancelReview = app.buttons["Cancel and enter manually"]
         reveal(cancelReview)
         cancelReview.tap()
         XCTAssertTrue(app.staticTexts["Review cancelled. Your bill form is unchanged."].waitForExistence(timeout: 10))
+
+        // Keep the completed-review cancellation path, then repeat the two
+        // synthetic pages and explicitly apply the merged values to the
+        // unsaved form. The second read must reset consent again.
         reveal(choose)
         choose.tap()
-        selectSyntheticBillPhoto()
+        selectSyntheticBillPhoto(at: 0)
         XCTAssertTrue(review.waitForExistence(timeout: 60))
+        let retryProvider = app.textFields["Provider"]
+        let retryAmount = app.textFields["Monthly amount (GBP)"]
+        let retryFee = app.textFields["Separate one-off fee (GBP, optional)"]
+        XCTAssertEqual(retryProvider.value as? String, "Sky")
+        XCTAssertEqual(retryAmount.value as? String, "89.00")
+        let retryDateBeforeMerge = billDateControl().value as? String
+        XCTAssertTrue(retryDateBeforeMerge == nil || retryDateBeforeMerge == "" || retryDateBeforeMerge == "Contract end date (optional)")
+        XCTAssertEqual(retryFee.value as? String, "")
         XCTAssertFalse(apply.isEnabled, "Reopened review still requires explicit confirmation")
+        replaceReviewAmount(retryAmount, with: "85.00")
+
+        let retryNextPage = app.buttons["Choose another page"]
+        reveal(retryNextPage)
+        retryNextPage.tap()
+        let applyReadStarted = Date()
+        selectSyntheticBillPhoto(at: 1)
+        let applyPageReadReady = firstPageReadStatus.waitForExistence(timeout: 75)
+        print("HOMEADMIN_SYNTHETIC_PAGE_2_APPLY_STAGE: elapsed=\(Int(Date().timeIntervalSince(applyReadStarted)))s ready=\(applyPageReadReady)")
+        XCTAssertTrue(applyPageReadReady, "The second synthetic page must finish before merged review can apply")
+        XCTAssertEqual(retryProvider.value as? String, "Sky")
+        XCTAssertEqual(retryAmount.value as? String, "85.00", "The corrected monthly amount must survive the final merge")
+        XCTAssertEqual(normalizedReviewDate(logSyntheticDateControl()), "2027-03-31", "The final merged review must contain the exact contract date")
+        XCTAssertEqual(retryFee.value as? String, "15.00", "The final merged review must contain the second-page fee")
+        XCTAssertFalse(apply.isEnabled, "Adding a second page must reset review consent")
+
         let confirmationLabel = "I checked these values against my bill. This is a monthly bill in GBP."
-        // Tap the visible HTML label, as a customer would, without requiring
-        // WebKit to map its checkbox to XCTest's platform-specific CheckBox type.
         let confirmed = app.staticTexts[confirmationLabel]
         if !confirmed.waitForExistence(timeout: 10) {
             let matches = app.descendants(matching: .any)
@@ -1115,9 +1172,30 @@ final class LifeAdminUITests: XCTestCase {
         reveal(confirmed)
         confirmed.tap()
         reveal(apply)
-        XCTAssertTrue(apply.isEnabled)
+        XCTAssertTrue(apply.isEnabled, "Explicit consent must enable applying the merged review")
         apply.tap()
         XCTAssertTrue(app.staticTexts["Reviewed values applied to your unsaved bill. Choose the bill type, check the form and save when ready."].waitForExistence(timeout: 10))
+
+        let formProvider = app.descendants(matching: .any).matching(identifier: "provider").firstMatch
+        let formAmount = app.descendants(matching: .any).matching(identifier: "amount").firstMatch
+        let formFee = app.descendants(matching: .any).matching(identifier: "one_off_fee").firstMatch
+        XCTAssertTrue(formProvider.waitForExistence(timeout: 10), "Provider must reach the unsaved bill form")
+        XCTAssertTrue(formAmount.waitForExistence(timeout: 10), "Monthly amount must reach the unsaved bill form")
+        XCTAssertEqual(formProvider.value as? String, "Sky")
+        XCTAssertEqual(formAmount.value as? String, "85.00")
+        XCTAssertTrue(formFee.waitForExistence(timeout: 10), "Second-page fee must reach the unsaved bill form")
+        XCTAssertEqual(formFee.value as? String, "15.00")
+
+        let dateSection = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS[c] %@", "Contract dates and diary")).firstMatch
+        XCTAssertTrue(dateSection.waitForExistence(timeout: 10), "The unsaved form must expose the contract date section")
+        reveal(dateSection)
+        dateSection.tap()
+        let formDate = app.descendants(matching: .any).matching(identifier: "contract_expiry").firstMatch
+        XCTAssertTrue(formDate.waitForExistence(timeout: 10), "Merged date must reach the unsaved bill form")
+        XCTAssertEqual(normalizedReviewDate(formDate), "2027-03-31")
+
+        print("HOMEADMIN_DISTINCT_SYNTHETIC_BILL_PAGES_APPLIED_TO_UNSAVED_DRAFT_PASS")
         // Do not save the synthetic photo form. Host-side checks compare the existing database.
     }
 
