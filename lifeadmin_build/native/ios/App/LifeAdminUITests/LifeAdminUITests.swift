@@ -1005,11 +1005,30 @@ final class LifeAdminUITests: XCTestCase {
         }
         reveal(choose)
         choose.tap()
-        let cancelPicker = app.buttons["Cancel"].firstMatch
-        XCTAssertTrue(cancelPicker.waitForExistence(timeout: 15))
+        let photosNavigation = app.navigationBars["Photos"]
+        let pickerCancels = app.buttons.matching(NSPredicate(format: "label ==[c] %@", "Cancel"))
+        let cancelPicker = pickerCancels.firstMatch
+        let beforeTree = XCTAttachment(string: app.debugDescription)
+        beforeTree.name = "Photos picker before cancellation"
+        beforeTree.lifetime = .keepAlways
+        add(beforeTree)
+        let beforeShot = XCTAttachment(screenshot: app.screenshot())
+        beforeShot.name = "Photos picker before cancellation screenshot"
+        beforeShot.lifetime = .keepAlways
+        add(beforeShot)
+        print("HOMEADMIN_PICKER_CANCEL_DIAGNOSTIC: cancelCount=\(pickerCancels.count) photosBarExists=\(photosNavigation.exists) firstCancelExists=\(cancelPicker.exists) firstCancelHittable=\(cancelPicker.isHittable) firstCancelFrame=\(NSStringFromCGRect(cancelPicker.frame))")
+        XCTAssertTrue(cancelPicker.waitForExistence(timeout: 15), "Capture the active Photos picker tree and identify its visible cancel control")
         _ = syntheticBillPhoto()
+        print("HOMEADMIN_PICKER_CANCEL_ACTION: label=\(cancelPicker.label) frame=\(NSStringFromCGRect(cancelPicker.frame)) hittable=\(cancelPicker.isHittable)")
         cancelPicker.tap()
-        XCTAssertTrue(app.staticTexts["Photo selection cancelled. Your bill details are unchanged."].waitForExistence(timeout: 10))
+        let pickerDismissed = !photosNavigation.waitForExistence(timeout: 10)
+        let afterTree = XCTAttachment(string: app.debugDescription)
+        afterTree.name = "Photos picker after cancellation action"
+        afterTree.lifetime = .keepAlways
+        add(afterTree)
+        print("HOMEADMIN_PICKER_CANCEL_RESULT: pickerDismissed=\(pickerDismissed) cancellationStatusVisible=\(app.staticTexts["Photo selection cancelled. Your bill details are unchanged."].exists)")
+        XCTAssertTrue(pickerDismissed, "Photos navigation and gallery must disappear after picker cancellation")
+        XCTAssertTrue(app.staticTexts["Photo selection cancelled. Your bill details are unchanged."].waitForExistence(timeout: 10), "The native picker cancellation must reach the unchanged-review status")
         reveal(choose)
         choose.tap()
         selectSyntheticBillPhoto()
