@@ -953,6 +953,25 @@ final class LifeAdminUITests: XCTestCase {
         cancel.tap()
     }
 
+    private func chooseBillSelectValue(identifier: String, value: String) {
+        let control = app.descendants(matching: .any).matching(identifier: identifier).firstMatch
+        XCTAssertTrue(control.waitForExistence(timeout: 10), "Find bill classification control")
+        control.tap()
+
+        let option = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == %@", value)).firstMatch
+        if option.waitForExistence(timeout: 3) {
+            option.tap()
+            return
+        }
+
+        let wheel = app.pickerWheels.firstMatch
+        XCTAssertTrue(wheel.waitForExistence(timeout: 5), "Native select should expose its option list or picker wheel")
+        wheel.adjust(toPickerWheelValue: value)
+        let done = app.toolbars.buttons["Done"].firstMatch
+        if done.waitForExistence(timeout: 3) { done.tap() }
+    }
+
     private func billDateControl() -> XCUIElement {
         let predicate = NSPredicate(format: "label CONTAINS[c] %@", "Contract end date")
         let web = app.webViews.firstMatch
@@ -1176,13 +1195,24 @@ final class LifeAdminUITests: XCTestCase {
         apply.tap()
         XCTAssertTrue(app.staticTexts["Reviewed values applied to your unsaved bill. Choose the bill type, check the form and save when ready."].waitForExistence(timeout: 10))
 
-        let formProvider = app.descendants(matching: .any).matching(identifier: "provider").firstMatch
-        let formAmount = app.descendants(matching: .any).matching(identifier: "amount").firstMatch
-        let formFee = app.descendants(matching: .any).matching(identifier: "one_off_fee").firstMatch
-        XCTAssertTrue(formProvider.waitForExistence(timeout: 10), "Provider must reach the unsaved bill form")
-        XCTAssertTrue(formAmount.waitForExistence(timeout: 10), "Monthly amount must reach the unsaved bill form")
+        // The reviewed draft starts untyped. Classify Sky as broadband only
+        // after applying, then verify the first classification kept approved fields.
+        chooseBillSelectValue(identifier: "bill_group_id", value: "Phone, internet and TV")
+        chooseBillSelectValue(identifier: "bill_type_id", value: "Broadband / internet")
+        chooseBillSelectValue(identifier: "goal_id", value: "Get a better deal / reduce cost")
+
+        let formProvider = app.textFields.matching(
+            NSPredicate(format: "label CONTAINS[c] %@", "Provider or organisation")
+        ).firstMatch
+        let formAmount = app.textFields.matching(NSPredicate(format: "label == %@", "Amount")).firstMatch
+        XCTAssertTrue(formProvider.waitForExistence(timeout: 10), "Provider must survive initial bill classification")
+        XCTAssertTrue(formAmount.waitForExistence(timeout: 10), "Monthly amount must survive initial bill classification")
         XCTAssertEqual(formProvider.value as? String, "Sky")
         XCTAssertEqual(formAmount.value as? String, "85.00")
+
+        let formFee = app.textFields.matching(
+            NSPredicate(format: "label CONTAINS[c] %@", "Separate one-off fee (GBP)")
+        ).firstMatch
         XCTAssertTrue(formFee.waitForExistence(timeout: 10), "Second-page fee must reach the unsaved bill form")
         XCTAssertEqual(formFee.value as? String, "15.00")
 
@@ -1191,8 +1221,9 @@ final class LifeAdminUITests: XCTestCase {
         XCTAssertTrue(dateSection.waitForExistence(timeout: 10), "The unsaved form must expose the contract date section")
         reveal(dateSection)
         dateSection.tap()
-        let formDate = app.descendants(matching: .any).matching(identifier: "contract_expiry").firstMatch
-        XCTAssertTrue(formDate.waitForExistence(timeout: 10), "Merged date must reach the unsaved bill form")
+        let formDate = app.webViews.firstMatch.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS[c] %@", "Contract expiry")).firstMatch
+        XCTAssertTrue(formDate.waitForExistence(timeout: 10), "Merged date must survive initial bill classification")
         XCTAssertEqual(normalizedReviewDate(formDate), "2027-03-31")
 
         print("HOMEADMIN_DISTINCT_SYNTHETIC_BILL_PAGES_APPLIED_TO_UNSAVED_DRAFT_PASS")
