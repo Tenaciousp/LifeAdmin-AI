@@ -39,6 +39,27 @@ def sim(*args, timeout=60):
 
 
 
+
+def print_safe_synthetic_markers(log_path):
+    allowed = (
+        "HOMEADMIN_SYNTHETIC_AMOUNT_EDIT:",
+        "HOMEADMIN_SYNTHETIC_PAGE_2_STAGE:",
+        "HOMEADMIN_SYNTHETIC_PAGE_2_APPLY_STAGE:",
+        "HOMEADMIN_SYNTHETIC_DATE_CONTROL:",
+        "HOMEADMIN_DISTINCT_SYNTHETIC_BILL_PAGES_APPLIED_TO_UNSAVED_DRAFT_PASS",
+    )
+    try:
+        lines = log_path.read_text(errors="replace").splitlines()
+    except OSError:
+        return
+    for line in lines:
+        for marker in allowed:
+            position = line.find(marker)
+            if position >= 0:
+                print("XCTest synthetic evidence: " + line[position:position + 500], flush=True)
+                break
+
+
 def retryable_xctest_infrastructure_stall(output, method):
     # A 0-test summary can follow a real timeout after UI actions changed data.
     started = f"Test Case '-[LifeAdminUITests.LifeAdminUITests {method}]' started." in output
@@ -79,8 +100,10 @@ def run_ui_test(device, evidence, method, log_name, result_path, execution_allow
             try:
                 with attempt_log.open("w") as log:
                     subprocess.run(command, check=True, stdout=log, stderr=subprocess.STDOUT, timeout=process_timeout)
+                print_safe_synthetic_markers(attempt_log)
                 return
             except subprocess.CalledProcessError:
+                print_safe_synthetic_markers(attempt_log)
                 output = attempt_log.read_text(errors="replace")
                 if not retryable_xctest_infrastructure_stall(output, method) or attempt == 2:
                     raise
