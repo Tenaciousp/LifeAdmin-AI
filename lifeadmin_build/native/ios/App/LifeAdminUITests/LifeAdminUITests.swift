@@ -1016,10 +1016,10 @@ final class LifeAdminUITests: XCTestCase {
         beforeShot.name = "Photos picker before cancellation screenshot"
         beforeShot.lifetime = .keepAlways
         add(beforeShot)
-        print("HOMEADMIN_PICKER_CANCEL_DIAGNOSTIC: cancelCount=\(pickerCancels.count) photosBarExists=\(photosNavigation.exists) firstCancelExists=\(cancelPicker.exists) firstCancelHittable=\(cancelPicker.isHittable) firstCancelFrame=\(NSStringFromCGRect(cancelPicker.frame))")
+        print("HOMEADMIN_PICKER_CANCEL_DIAGNOSTIC: cancelCount=\(pickerCancels.count) photosBarExists=\(photosNavigation.exists) firstCancelExists=\(cancelPicker.exists) firstCancelHittable=\(cancelPicker.isHittable) firstCancelFrame=\(cancelPicker.frame)")
         XCTAssertTrue(cancelPicker.waitForExistence(timeout: 15), "Capture the active Photos picker tree and identify its visible cancel control")
         _ = syntheticBillPhoto()
-        print("HOMEADMIN_PICKER_CANCEL_ACTION: label=\(cancelPicker.label) frame=\(NSStringFromCGRect(cancelPicker.frame)) hittable=\(cancelPicker.isHittable)")
+        print("HOMEADMIN_PICKER_CANCEL_ACTION: label=\(cancelPicker.label) frame=\(cancelPicker.frame) hittable=\(cancelPicker.isHittable)")
         cancelPicker.tap()
         let pickerDismissed = !photosNavigation.waitForExistence(timeout: 10)
         let afterTree = XCTAttachment(string: app.debugDescription)
