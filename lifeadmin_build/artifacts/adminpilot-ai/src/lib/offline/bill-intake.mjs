@@ -82,3 +82,15 @@ export async function readBillPhoto(bridge, source) {
   const f = result.fields;
   return {status:'review', fields:{provider:provider(f?.provider),amount:amount(f?.amount),contract_end_date:intakeDate(f?.contract_end_date),one_off_fee:amount(f?.one_off_fee)}};
 }
+
+
+// Carry only fields explicitly reviewed from an untyped bill-photo draft into its first bill classification.
+// Defaults for the newly selected category/type remain authoritative for every other field.
+export function preserveReviewedFieldsOnInitialClassification(defaults, reviewedDraft) {
+  const next = {...defaults};
+  if (!reviewedDraft || typeof reviewedDraft !== 'object') return next;
+  for (const key of ['provider', 'amount', 'contract_expiry', 'one_off_fee', 'currency', 'billing_frequency']) {
+    if (typeof reviewedDraft[key] === 'string') next[key] = reviewedDraft[key];
+  }
+  return next;
+}
