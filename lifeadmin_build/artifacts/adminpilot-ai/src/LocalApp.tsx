@@ -1,7 +1,7 @@
 import BillPhotoReview from "./BillPhotoReview";
 import BillPhotoIntake from "./BillPhotoIntake";
 import type { IntakeFields } from "./lib/offline/bill-intake.mjs";
-import { applyReviewedBill } from "./lib/offline/bill-intake.mjs";
+import { applyReviewedBill, preserveReviewedFieldsOnInitialClassification } from "./lib/offline/bill-intake.mjs";
 import { savedPlanEmail } from "./lib/offline/plan-email.mjs";
 import { useEffect, useRef, useState } from "react";
 import { billCategory, fieldsFor, goalsFor } from "./lib/offline/bill-types.mjs";
@@ -56,6 +56,8 @@ export default function LocalApp() {
   const [photoBusy, setPhotoBusy] = useState(false);
   const [intakeReviewOpen, setIntakeReviewOpen] = useState(false);
   const [photoCandidates, setPhotoCandidates] = useState<IntakeFields | null>(null);
+  // One-shot provenance for a confirmed photo review on a new, untyped bill.
+  const reviewedUnclassifiedDraft = useRef<Record<string, string> | null>(null);
   const [entryOpen, setEntryOpen] = useState(true);
   const [entryDirty, setEntryDirty] = useState(false);
   const [entryFocus, setEntryFocus] = useState(0);
@@ -137,7 +139,10 @@ export default function LocalApp() {
   function chooseBillGroup(groupId: string) {
     setEntryDirty(true);
     const group = billGroups.find((item: any) => item.id === groupId);
-    setFieldErrors({}); setError(""); setCategory(""); setGoal(""); setDetails(group ? { bill_group_id: group.id } : {});
+    const reviewedDraft = !category && !editing ? reviewedUnclassifiedDraft.current : null;
+    const next = group ? { bill_group_id: group.id } : {};
+    setFieldErrors({}); setError(""); setCategory(""); setGoal("");
+    setDetails(preserveReviewedFieldsOnInitialClassification(next, reviewedDraft));
   }
   function chooseBillType(typeId: string) {
     setEntryDirty(true);
@@ -147,7 +152,10 @@ export default function LocalApp() {
     if (!type || !group) { setCategory(""); setGoal(""); return; }
     const next: Record<string, string> = { bill_group_id: group.id, bill_type_id: type.id, bill_type: type.label, [type.detail_key]: type.detail_value };
     if (type.id === "water_sewerage") next.water_services = "Water and sewerage";
-    setCategory(type.category_id); setGoal(""); setDetails(next);
+    const reviewedDraft = !category && !editing ? reviewedUnclassifiedDraft.current : null;
+    setCategory(type.category_id); setGoal("");
+    setDetails(preserveReviewedFieldsOnInitialClassification(next, reviewedDraft));
+    if (reviewedDraft) reviewedUnclassifiedDraft.current = null;
   }
   function quickAddBill(typeId: string) {
     const group = billGroups.find((item: any) => item.types.some((type: any) => type.id === typeId));
@@ -190,7 +198,7 @@ export default function LocalApp() {
     const enteredDetails = title.trim() || notes.trim() || Object.entries(details).some(([key, value]) => !["bill_group_id", "bill_type_id", "bill_type", selectedBillType?.detail_key].includes(key) && String(value).trim());
     return !entryDirty || !enteredDetails || window.confirm("Replace unsaved bill details? Choose Cancel to keep your current entry.");
   }
-  function resetForm() { setIntakeReviewOpen(false); setPhotoCandidates(null); setEntryDirty(false); setFieldErrors({}); setError(""); setEditing(null); setCategory(""); setGoal(""); setDetails({}); setTitle(""); setNotes(""); }
+  function resetForm() { reviewedUnclassifiedDraft.current = null; setIntakeReviewOpen(false); setPhotoCandidates(null); setEntryDirty(false); setFieldErrors({}); setError(""); setEditing(null); setCategory(""); setGoal(""); setDetails({}); setTitle(""); setNotes(""); }
   function closeHelp() {
     if (helpDirty.current && !window.confirm("Close unfinished bill help? Save progress first to keep your entered text.")) return false;
     setHelpId(null); helpDirty.current = false; return true;
@@ -358,7 +366,7 @@ export default function LocalApp() {
           <h3 id="bill-entry-heading" tabIndex={-1} className="mt-4 text-xl font-bold focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-700">{editing ? "Edit bill" : "Add a bill"}</h3>
           {!intakeReviewOpen && <BillPhotoIntake onBusy={setPhotoBusy} onReview={fields => { setPhotoBusy(false); setPhotoCandidates(fields); setIntakeReviewOpen(true); }} />}
           {!intakeReviewOpen && <button type="button" className={button + " mt-3"} onClick={() => { setPhotoCandidates(null); setIntakeReviewOpen(true); }}>Review copied bill values</button>}
-          {intakeReviewOpen && <BillPhotoReview onBusy={setPhotoBusy} candidates={photoCandidates ?? { provider: details.provider || "", amount: details.amount || "", contract_end_date: details.contract_expiry || "", one_off_fee: details.one_off_fee || "" }} onCancel={() => { setIntakeReviewOpen(false); setPhotoCandidates(null); setMessage("Review cancelled. Your bill form is unchanged."); }} onApply={values => { setDetails(previous => applyReviewedBill(previous, values, true)); setEntryDirty(true); setIntakeReviewOpen(false); setPhotoCandidates(null); setMessage("Reviewed values applied to your unsaved bill. Choose the bill type, check the form and save when ready."); }} />}
+          {intakeReviewOpen && <BillPhotoReview onBusy={setPhotoBusy} candidates={photoCandidates ?? { provider: details.provider || "", amount: details.amount || "", contract_end_date: details.contract_expiry || "", one_off_fee: details.one_off_fee || "" }} onCancel={() => { setIntakeReviewOpen(false); setPhotoCandidates(null); setMessage("Review cancelled. Your bill form is unchanged."); }} onApply={values => { reviewedUnclassifiedDraft.current = !category && !editing ? { provider: values.provider, amount: values.amount, contract_expiry: values.contract_end_date, one_off_fee: values.one_off_fee, currency: "GBP", billing_frequency: "Monthly" } : null; setDetails(previous => applyReviewedBill(previous, values, true)); setEntryDirty(true); setIntakeReviewOpen(false); setPhotoCandidates(null); setMessage("Reviewed values applied to your unsaved bill. Choose the bill type, check the form and save when ready."); }} />}
           <div hidden={intakeReviewOpen}>
           <form noValidate className="mt-4 space-y-4" onSubmit={event => { event.preventDefault(); void save(); }}>
             <div className="grid gap-4 sm:grid-cols-2"><label>Bill category<select id="bill_group_id" required aria-invalid={!!fieldErrors.bill_group_id} aria-describedby={fieldErrors.bill_group_id ? "bill_group_id-error" : undefined} className={input + " mt-1"} value={selectedBillGroup?.id || ""} onChange={event => chooseBillGroup(event.target.value)}><option value="">Choose a category</option>{billGroups.map((item: any) => <option key={item.id} value={item.id}>{item.label}</option>)}</select>{fieldErrors.bill_group_id && <span id="bill_group_id-error" role="alert" className="mt-1 block text-sm font-semibold text-red-800">{fieldErrors.bill_group_id}</span>}</label><label>Which bill is it?<select id="bill_type_id" disabled={!selectedBillGroup} required aria-invalid={!!fieldErrors.bill_type_id} aria-describedby={fieldErrors.bill_type_id ? "bill_type_id-error" : undefined} className={input + " mt-1"} value={selectedBillType?.id || ""} onChange={event => chooseBillType(event.target.value)}><option value="">{selectedBillGroup ? "Choose a bill" : "Choose a category first"}</option>{selectedBillGroup?.types.map((item: any) => <option key={item.id} value={item.id}>{item.label}</option>)}</select>{fieldErrors.bill_type_id && <span id="bill_type_id-error" role="alert" className="mt-1 block text-sm font-semibold text-red-800">{fieldErrors.bill_type_id}</span>}</label></div><div className="grid gap-4 sm:grid-cols-2"><label>What would you like help with?<select id="goal_id" disabled={!category} required aria-invalid={!!fieldErrors.goal_id} aria-describedby={fieldErrors.goal_id ? "goal_id-error" : undefined} className={input + " mt-1"} value={goal} onChange={event => { setEntryDirty(true); setGoal(event.target.value); setFieldErrors(previous => ({ ...previous, goal_id: "" })); setError(""); }}><option value="">{category ? "Choose what you need" : "Choose a bill first"}</option>{availableGoals.map((item: any) => <option key={item.id} value={item.id}>{item.label}</option>)}</select>{fieldErrors.goal_id && <span id="goal_id-error" role="alert" className="mt-1 block text-sm font-semibold text-red-800">{fieldErrors.goal_id}</span>}</label></div>
