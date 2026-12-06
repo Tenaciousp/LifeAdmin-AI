@@ -12,3 +12,9 @@ export function mergeBillPage(
   edited?: ReadonlySet<keyof IntakeFields>,
   identity?: IntakeFields
 ): {fields: IntakeFields; identity: IntakeFields; conflict: string};
+
+
+export function preserveReviewedFieldsOnInitialClassification(
+  defaults: Record<string, string>,
+  reviewedDraft: Record<string, string> | null
+): Record<string, string>;
