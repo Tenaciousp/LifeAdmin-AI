@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
 import {createRequire} from 'node:module';
-import {mapBillText,confirmBillReview,intakeDate,mergeBillPage} from './bill-intake.mjs';
+import {mapBillText,confirmBillReview,intakeDate,mergeBillPage,preserveReviewedFieldsOnInitialClassification} from './bill-intake.mjs';
 import {openLocalStore} from './storage.mjs';
 import {IDBFactory} from 'fake-indexeddb';
 const require=createRequire(import.meta.url);

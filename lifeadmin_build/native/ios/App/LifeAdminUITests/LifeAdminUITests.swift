@@ -973,15 +973,15 @@ final class LifeAdminUITests: XCTestCase {
     }
 
     private func billDateControl() -> XCUIElement {
-        let predicate = NSPredicate(format: "label CONTAINS[c] %@", "Contract end date")
+        // WebKit exposes a separate static caption with the same accessible name.
+        let name = "Contract end date (optional)"
         let web = app.webViews.firstMatch
-        for type in [XCUIElement.ElementType.textField, .button, .datePicker] {
-            let candidate = web.descendants(matching: type).matching(predicate).firstMatch
-            if candidate.exists { return candidate }
+        for type in [XCUIElement.ElementType.textField, .button, .datePicker, .other] {
+            let control = web.descendants(matching: type).matching(NSPredicate(format: "label == %@", name)).firstMatch
+            if control.exists { return control }
         }
-        let anyMatch = web.descendants(matching: .any).matching(predicate).firstMatch
-        XCTAssertTrue(anyMatch.exists, "Find the visible contract date control by label across WebKit element types")
-        return anyMatch
+        XCTFail("Missing editable contract date control")
+        return web.descendants(matching: .datePicker).matching(identifier: name).firstMatch
     }
 
     private func normalizedReviewDate(_ element: XCUIElement) -> String? {
