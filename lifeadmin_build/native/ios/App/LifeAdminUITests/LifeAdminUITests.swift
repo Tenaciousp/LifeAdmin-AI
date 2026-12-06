@@ -953,14 +953,14 @@ final class LifeAdminUITests: XCTestCase {
         cancel.tap()
     }
 
-    private func syntheticBillPhoto() -> XCUIElement {
+    private func syntheticBillPhoto(at index: Int = 0) -> XCUIElement {
         // The iPad picker also exposes collection cells for sidebar albums.
-        // Select an actual thumbnail from the photo grid, not the first cell.
-        // The imported synthetic bill is the newest photo; value assertions
-        // below ensure the selected image really contains the fixture.
+        // The two synthetic pages are imported consecutively after the full
+        // fixture, with page one newest and page two next. Content assertions
+        // below ensure the indexed thumbnail matches the intended page.
         let photo = app.images.matching(identifier: "PXGGridLayout-Info")
             .matching(NSPredicate(format: "label BEGINSWITH %@", "Photo,"))
-            .firstMatch
+            .element(boundBy: index)
         // A newly migrated simulator can show only PHPicker's Loading view.
         // Require a ready grid before cancellation or selecting the fixture.
         var ready = photo.waitForExistence(timeout: 60)
@@ -988,8 +988,8 @@ final class LifeAdminUITests: XCTestCase {
         return photo
     }
 
-    private func selectSyntheticBillPhoto() {
-        let photo = syntheticBillPhoto()
+    private func selectSyntheticBillPhoto(at index: Int = 0) {
+        let photo = syntheticBillPhoto(at: index)
         // PHPicker exposes the thumbnail as an image but marks it non-hittable
         // inside its private-access gallery wrapper on iPadOS. Tap its observed
         // visible center and retain the downstream OCR/review assertions.
@@ -1005,43 +1005,69 @@ final class LifeAdminUITests: XCTestCase {
         }
         reveal(choose)
         choose.tap()
+        selectSyntheticBillPhoto(at: 0)
+        let review = app.staticTexts["Check the bill details"]
+        XCTAssertTrue(review.waitForExistence(timeout: 60), "Vision must return to bill review")
+        let provider = app.textFields["Provider"]
+        let amount = app.textFields["Monthly amount (GBP)"]
+        let endDate = app.textFields["Contract end date (optional)"]
+        let oneOffFee = app.textFields["Separate one-off fee (GBP, optional)"]
+        XCTAssertEqual(provider.value as? String, "Sky")
+        XCTAssertEqual(amount.value as? String, "89.00")
+        XCTAssertEqual(endDate.value as? String, "")
+        XCTAssertEqual(oneOffFee.value as? String, "")
+        // A customer correction must survive a same-bill OCR continuation.
+        reveal(amount)
+        amount.tap()
+        prepareKeyboard(for: amount)
+        let originalAmount = amount.value as? String ?? ""
+        amount.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: originalAmount.count))
+        XCTAssertEqual(amount.value as? String, "")
+        amount.typeText("85.00")
+        let corrected = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in (amount.value as? String) == "85.00" }, object: amount)
+        XCTAssertEqual(XCTWaiter.wait(for: [corrected], timeout: 10), .completed)
+        closeKeyboard()
+        XCTAssertEqual(amount.value as? String, "85.00")
+        let nextPage = app.buttons["Choose another page"]
+        reveal(nextPage)
+        nextPage.tap()
         let photosNavigation = app.navigationBars["Photos"]
         let pickerCancels = app.buttons.matching(NSPredicate(format: "label ==[c] %@", "Cancel"))
         let cancelPicker = pickerCancels.firstMatch
         let beforeTree = XCTAttachment(string: app.debugDescription)
-        beforeTree.name = "Photos picker before cancellation"
+        beforeTree.name = "Second Photos picker before cancellation"
         beforeTree.lifetime = .keepAlways
         add(beforeTree)
         let beforeShot = XCTAttachment(screenshot: app.screenshot())
-        beforeShot.name = "Photos picker before cancellation screenshot"
+        beforeShot.name = "Second Photos picker before cancellation screenshot"
         beforeShot.lifetime = .keepAlways
         add(beforeShot)
         print("HOMEADMIN_PICKER_CANCEL_DIAGNOSTIC: cancelCount=\(pickerCancels.count) photosBarExists=\(photosNavigation.exists) firstCancelExists=\(cancelPicker.exists) firstCancelHittable=\(cancelPicker.isHittable) firstCancelFrame=\(cancelPicker.frame)")
-        XCTAssertTrue(cancelPicker.waitForExistence(timeout: 15), "Capture the active Photos picker tree and identify its visible cancel control")
-        _ = syntheticBillPhoto()
+        XCTAssertTrue(cancelPicker.waitForExistence(timeout: 15), "Capture the active second-page Photos picker and identify its visible cancel control")
+        _ = syntheticBillPhoto(at: 1)
         print("HOMEADMIN_PICKER_CANCEL_ACTION: label=\(cancelPicker.label) frame=\(cancelPicker.frame) hittable=\(cancelPicker.isHittable)")
         cancelPicker.tap()
         let pickerDismissed = !photosNavigation.waitForExistence(timeout: 10)
         let afterTree = XCTAttachment(string: app.debugDescription)
-        afterTree.name = "Photos picker after cancellation action"
+        afterTree.name = "Second Photos picker after cancellation action"
         afterTree.lifetime = .keepAlways
         add(afterTree)
-        print("HOMEADMIN_PICKER_CANCEL_RESULT: pickerDismissed=\(pickerDismissed) cancellationStatusVisible=\(app.staticTexts["Photo selection cancelled. Your bill details are unchanged."].exists)")
-        XCTAssertTrue(pickerDismissed, "Photos navigation and gallery must disappear after picker cancellation")
-        XCTAssertTrue(app.staticTexts["Photo selection cancelled. Your bill details are unchanged."].waitForExistence(timeout: 10), "The native picker cancellation must reach the unchanged-review status")
-        reveal(choose)
-        choose.tap()
-        selectSyntheticBillPhoto()
-        let review = app.staticTexts["Check the bill details"]
-        XCTAssertTrue(review.waitForExistence(timeout: 60), "Vision must return to bill review")
-        XCTAssertEqual(app.textFields["Provider"].value as? String, "Sky")
-        XCTAssertEqual(app.textFields["Monthly amount (GBP)"].value as? String, "89.00")
-        let nextPage = app.buttons["Choose another page"]
+        print("HOMEADMIN_PICKER_CANCEL_RESULT: pickerDismissed=\(pickerDismissed) cancellationStatusVisible=\(app.staticTexts[\"Photo selection cancelled. Your bill details are unchanged.\"].exists)")
+        XCTAssertTrue(pickerDismissed, "Photos navigation and gallery must disappear after second-page picker cancellation")
+        XCTAssertTrue(app.staticTexts["Photo selection cancelled. Your bill details are unchanged."].waitForExistence(timeout: 10), "Cancelling the second-page picker must preserve the current review")
+        XCTAssertEqual(amount.value as? String, "85.00", "Cancelling the second picker must preserve the corrected amount")
+        XCTAssertEqual(endDate.value as? String, "")
+        XCTAssertEqual(oneOffFee.value as? String, "")
         reveal(nextPage)
         nextPage.tap()
-        selectSyntheticBillPhoto()
+        selectSyntheticBillPhoto(at: 1)
         XCTAssertTrue(app.staticTexts["Page read. Check the details below. Existing values were kept."].waitForExistence(timeout: 75))
-        XCTAssertEqual(app.textFields["Provider"].value as? String, "Sky")
+        XCTAssertEqual(provider.value as? String, "Sky")
+        XCTAssertEqual(amount.value as? String, "85.00", "Second-page OCR must not overwrite a corrected monthly amount")
+        XCTAssertEqual(endDate.value as? String, "2027-03-31", "Second distinct page must add the missing contract date")
+        XCTAssertEqual(oneOffFee.value as? String, "15.00", "Second distinct page must add the missing one-off fee")
+        print("HOMEADMIN_DISTINCT_SYNTHETIC_BILL_PAGES_PASS")
         let apply = app.buttons["Apply reviewed details to bill form"]
         XCTAssertFalse(apply.isEnabled, "Review requires explicit confirmation")
         let cancelReview = app.buttons["Cancel and enter manually"]

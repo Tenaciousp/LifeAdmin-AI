@@ -107,22 +107,24 @@ def boot_simulator(device):
         restart_simulator(device)
 
 
-def prepare_bill_photo(device, photo_fixture):
-    # Import directly. Launching the separate Photos app can stall twice on a
-    # migrated simulator before the fixture is even imported. PHPicker and Vision
-    # readiness are still required by the native customer-journey assertions.
-    # Allow one media-import timeout recovery before customer UI tests.
-    # Restart the same disposable device without erasing its seeded records.
-    for attempt in range(2):
-        try:
-            sim("addmedia", device, str(photo_fixture))
-            break
-        except subprocess.TimeoutExpired:
-            if attempt == 1:
-                raise
-            print("Photos preparation timed out; restarting the disposable simulator once.", flush=True)
-            restart_simulator(device)
-    # Non-timeout errors and all later recognition/data assertions remain fatal.
+def prepare_bill_photos(device, photo_fixtures):
+    # Import directly in a fixed sequence. The interactive test selects the two
+    # newest imported thumbnails by index, then asserts their extracted values.
+    # Full fixture first, page two second, page one last, so the first page is
+    # newest and the complementary page is the next thumbnail.
+    for photo_fixture in photo_fixtures:
+        if not photo_fixture.is_file():
+            raise RuntimeError(f"Synthetic bill photo fixture is missing: {photo_fixture.name}")
+        for attempt in range(2):
+            try:
+                sim("addmedia", device, str(photo_fixture))
+                break
+            except subprocess.TimeoutExpired:
+                if attempt == 1:
+                    raise
+                print("Photos preparation timed out; restarting the disposable simulator once.", flush=True)
+                restart_simulator(device)
+        # Non-timeout errors and later recognition/data assertions remain fatal.
 
 
 def create_invalid_backups(export_path):
@@ -382,10 +384,11 @@ def main():
         if args.ui_tests:
             with capture_network("preflight"):
                 fixture = prepare_accessibility_fixture(device, bundle, evidence, fixture_text)
-                photo_fixture = Path(os.environ["RUNNER_TEMP"]) / "homeadmin-synthetic-bill.png"
-                if not photo_fixture.is_file():
-                    raise RuntimeError("Synthetic bill photo fixture is missing")
-                prepare_bill_photo(device, photo_fixture)
+                fixture_folder = Path(os.environ["RUNNER_TEMP"])
+                full_fixture = fixture_folder / "homeadmin-synthetic-bill.png"
+                page_two_fixture = fixture_folder / "homeadmin-synthetic-bill-page-2.png"
+                page_one_fixture = fixture_folder / "homeadmin-synthetic-bill-page-1.png"
+                prepare_bill_photos(device, [full_fixture, page_two_fixture, page_one_fixture])
                 run_ui_test(device, evidence, "testAppleAccessibilityAuditOnBillsAndPlan",
                             "accessibility-ui-tests.log", str(evidence / "accessibility.xcresult"))
                 accessibility = verify_device_records(device, bundle, fixture)
@@ -396,8 +399,12 @@ def main():
                 (evidence / "bill-photo.json").write_text(json.dumps({
                     "photo_picker_cancelled_without_changes": True,
                     "vision_fields_reviewed_and_applied_to_unsaved_form": True,
+                    "second_picker_cancelled_without_losing_review": True,
+                    "distinct_synthetic_pages_added_missing_date_and_fee": True,
+                    "corrected_monthly_amount_preserved": True,
+                    "reviewed_values_applied_to_unsaved_form": True,
                     "saved_records_unchanged": True,
-                    "scope": "Synthetic image in disposable simulator; physical camera acceptance outstanding",
+                    "scope": "Two distinct synthetic images in disposable simulator; physical camera and Photos acceptance outstanding",
                 }, indent=2) + "\n")
                 # Reset after the audit; the backup journey must still start empty.
                 sim("uninstall", device, bundle, timeout=120)
