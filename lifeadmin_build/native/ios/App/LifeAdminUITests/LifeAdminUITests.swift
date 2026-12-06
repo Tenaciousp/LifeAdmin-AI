@@ -1060,9 +1060,9 @@ final class LifeAdminUITests: XCTestCase {
         reveal(amount)
         amount.tap()
         prepareKeyboard(for: amount)
-        let originalAmount = amount.value as? String ?? ""
-        amount.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: originalAmount.count))
-        XCTAssertEqual(amount.value as? String, "")
+        // WebKit may place the caret before the first digit after a tap.
+        // Select the complete value before replacing it, independent of caret position.
+        amount.typeKey("a", modifierFlags: .command)
         amount.typeText("85.00")
         let corrected = XCTNSPredicateExpectation(
             predicate: NSPredicate { _, _ in (amount.value as? String) == "85.00" }, object: amount)
