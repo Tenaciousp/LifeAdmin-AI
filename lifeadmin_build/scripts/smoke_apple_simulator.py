@@ -113,8 +113,6 @@ def prepare_bill_photos(device, photo_fixtures):
     # Full fixture first, page two second, page one last, so the first page is
     # newest and the complementary page is the next thumbnail.
     for photo_fixture in photo_fixtures:
-        if not photo_fixture.is_file():
-            raise RuntimeError(f"Synthetic bill photo fixture is missing: {photo_fixture.name}")
         for attempt in range(2):
             try:
                 sim("addmedia", device, str(photo_fixture))
@@ -129,7 +127,7 @@ def prepare_bill_photos(device, photo_fixtures):
 
 def prepare_bill_photo(device, photo_fixture):
     # Preserve the single-fixture helper contract used by simulator selector tests.
-    prepare_bill_photos(device, [photo_fixture])
+    prepare_bill_photos(device, [Path(photo_fixture)])
 
 
 def create_invalid_backups(export_path):
@@ -393,7 +391,11 @@ def main():
                 full_fixture = fixture_folder / "homeadmin-synthetic-bill.png"
                 page_two_fixture = fixture_folder / "homeadmin-synthetic-bill-page-2.png"
                 page_one_fixture = fixture_folder / "homeadmin-synthetic-bill-page-1.png"
-                prepare_bill_photos(device, [full_fixture, page_two_fixture, page_one_fixture])
+                photo_fixtures = [full_fixture, page_two_fixture, page_one_fixture]
+                for photo_fixture in photo_fixtures:
+                    if not photo_fixture.is_file():
+                        raise RuntimeError(f"Synthetic bill photo fixture is missing: {photo_fixture.name}")
+                prepare_bill_photos(device, photo_fixtures)
                 run_ui_test(device, evidence, "testAppleAccessibilityAuditOnBillsAndPlan",
                             "accessibility-ui-tests.log", str(evidence / "accessibility.xcresult"))
                 accessibility = verify_device_records(device, bundle, fixture)

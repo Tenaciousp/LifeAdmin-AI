@@ -953,6 +953,48 @@ final class LifeAdminUITests: XCTestCase {
         cancel.tap()
     }
 
+    private func billDateControl() -> XCUIElement {
+        let predicate = NSPredicate(format: "label CONTAINS[c] %@", "Contract end date")
+        let web = app.webViews.firstMatch
+        for type in [XCUIElement.ElementType.textField, .button, .datePicker] {
+            let candidate = web.descendants(matching: type).matching(predicate).firstMatch
+            if candidate.exists { return candidate }
+        }
+        let anyMatch = web.descendants(matching: .any).matching(predicate).firstMatch
+        XCTAssertTrue(anyMatch.exists, "Find the visible contract date control by label across WebKit element types")
+        return anyMatch
+    }
+
+    private func normalizedReviewDate(_ element: XCUIElement) -> String? {
+        guard let raw = element.value as? String else { return nil }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        for format in ["yyyy-MM-dd", "yyyy-MM-dd'T'HH:mm:ssXXXXX"] {
+            formatter.dateFormat = format
+            if let date = formatter.date(from: trimmed) {
+                formatter.dateFormat = "yyyy-MM-dd"
+                return formatter.string(from: date)
+            }
+        }
+        formatter.locale = Locale.current
+        for style in [DateFormatter.Style.short, .medium, .long, .full] {
+            formatter.dateStyle = style
+            formatter.timeStyle = .none
+            if let date = formatter.date(from: trimmed) {
+                let calendar = Calendar(identifier: .gregorian)
+                let parts = calendar.dateComponents(in: TimeZone(secondsFromGMT: 0)!, from: date)
+                if let year = parts.year, let month = parts.month, let day = parts.day {
+                    return String(format: "%04d-%02d-%02d", year, month, day)
+                }
+            }
+        }
+        return nil
+    }
+
     private func syntheticBillPhoto(at index: Int = 0) -> XCUIElement {
         // The iPad picker also exposes collection cells for sidebar albums.
         // The two synthetic pages are imported consecutively after the full
@@ -1010,11 +1052,11 @@ final class LifeAdminUITests: XCTestCase {
         XCTAssertTrue(review.waitForExistence(timeout: 60), "Vision must return to bill review")
         let provider = app.textFields["Provider"]
         let amount = app.textFields["Monthly amount (GBP)"]
-        let endDate = app.textFields["Contract end date (optional)"]
+        let endDate = billDateControl()
         let oneOffFee = app.textFields["Separate one-off fee (GBP, optional)"]
         XCTAssertEqual(provider.value as? String, "Sky")
         XCTAssertEqual(amount.value as? String, "89.00")
-        XCTAssertEqual(endDate.value as? String, "")
+        XCTAssertNil(normalizedReviewDate(endDate), "Page one must leave the optional contract date blank")
         XCTAssertEqual(oneOffFee.value as? String, "")
         // A customer correction must survive a same-bill OCR continuation.
         reveal(amount)
@@ -1066,7 +1108,7 @@ final class LifeAdminUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Page read. Check the details below. Existing values were kept."].waitForExistence(timeout: 75))
         XCTAssertEqual(provider.value as? String, "Sky")
         XCTAssertEqual(amount.value as? String, "85.00", "Second-page OCR must not overwrite a corrected monthly amount")
-        XCTAssertEqual(endDate.value as? String, "2027-03-31", "Second distinct page must add the missing contract date")
+        XCTAssertEqual(normalizedReviewDate(endDate), "2027-03-31", "Second distinct page must add the missing contract date regardless of display locale")
         XCTAssertEqual(oneOffFee.value as? String, "15.00", "Second distinct page must add the missing one-off fee")
         print("HOMEADMIN_DISTINCT_SYNTHETIC_BILL_PAGES_PASS")
         let apply = app.buttons["Apply reviewed details to bill form"]
