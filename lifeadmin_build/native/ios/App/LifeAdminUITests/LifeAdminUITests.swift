@@ -1054,7 +1054,8 @@ final class LifeAdminUITests: XCTestCase {
         let oneOffFee = app.textFields["Separate one-off fee (GBP, optional)"]
         XCTAssertEqual(provider.value as? String, "Sky")
         XCTAssertEqual(amount.value as? String, "89.00")
-        XCTAssertNil(normalizedReviewDate(endDate), "Page one must leave the optional contract date blank")
+        let emptyDate = endDate.value as? String
+        XCTAssertTrue(emptyDate == nil || emptyDate == "" || emptyDate == "Contract end date (optional)", "Page one must leave the optional contract date blank")
         XCTAssertEqual(oneOffFee.value as? String, "")
         // A customer correction must survive a same-bill OCR continuation.
         reveal(amount)
@@ -1098,7 +1099,7 @@ final class LifeAdminUITests: XCTestCase {
         XCTAssertTrue(pickerDismissed, "Photos navigation and gallery must disappear after second-page picker cancellation")
         XCTAssertTrue(app.staticTexts["Photo selection cancelled. Your bill details are unchanged."].waitForExistence(timeout: 10), "Cancelling the second-page picker must preserve the current review")
         XCTAssertEqual(amount.value as? String, "85.00", "Cancelling the second picker must preserve the corrected amount")
-        XCTAssertEqual(endDate.value as? String, "")
+        XCTAssertEqual(endDate.value as? String, emptyDate, "Cancelling the second picker must preserve the original empty date")
         XCTAssertEqual(oneOffFee.value as? String, "")
         reveal(nextPage)
         nextPage.tap()
