@@ -182,3 +182,15 @@ test('identity learned on a later page survives correction for a third same-bill
  assert.equal(third.conflict,'');assert.equal(third.fields.amount,'85.00');assert.equal(third.fields.one_off_fee,'15.00');
 });
 
+
+test('first classification preserves only fields from a confirmed untyped photo review',()=>{
+ const typeDefaults={bill_group_id:'phone_internet_tv',bill_type_id:'broadband',bill_type:'Broadband / internet',service_type:'Broadband / internet',provider:'',amount:'',contract_expiry:'',one_off_fee:'',tariff:'new-type-default'};
+ const reviewed={provider:'Sky',amount:'85.00',contract_expiry:'2027-03-31',one_off_fee:'15.00',currency:'GBP',billing_frequency:'Monthly',account_reference:'PRIVATE'};
+ const result=preserveReviewedFieldsOnInitialClassification(typeDefaults,reviewed);
+ assert.deepEqual(result,{...typeDefaults,provider:'Sky',amount:'85.00',contract_expiry:'2027-03-31',one_off_fee:'15.00',currency:'GBP',billing_frequency:'Monthly'});
+ assert.equal(result.account_reference,undefined);
+});
+test('drafts without confirmed untyped photo provenance keep fresh type defaults',()=>{
+ const typeDefaults={bill_group_id:'phone_internet_tv',bill_type_id:'broadband',service_type:'Broadband / internet',provider:'',amount:'',one_off_fee:''};
+ assert.deepEqual(preserveReviewedFieldsOnInitialClassification(typeDefaults,null),typeDefaults);
+});
