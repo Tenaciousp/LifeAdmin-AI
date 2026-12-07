@@ -1083,9 +1083,8 @@ final class LifeAdminUITests: XCTestCase {
     }
 
     private func logSyntheticDateControl() -> XCUIElement {
-        let predicate = NSPredicate(format: "label CONTAINS[c] %@", "Contract end date")
         let active = billDateControl()
-        let matching = active.exists && predicate.evaluate(with: active.label)
+        let matching = active.exists && active.label.localizedCaseInsensitiveContains("Contract end date")
         print("HOMEADMIN_SYNTHETIC_DATE_CONTROL: matching=\(matching) role=\(active.elementType) label=\(active.label) value=\(String(describing: active.value))")
         return active
     }
@@ -1256,8 +1255,11 @@ final class LifeAdminUITests: XCTestCase {
         XCTAssertEqual(formProvider.value as? String, "Sky")
         XCTAssertEqual(formAmount.value as? String, "85.00")
 
-        let formFee = app.webViews.firstMatch.descendants(matching: .any)
-            .matching(identifier: "one_off_fee").firstMatch
+        let web = app.webViews.firstMatch
+        let feePredicate = NSPredicate(format: "label CONTAINS[c] %@", "Separate one-off fee (GBP)")
+        let feeByLabel = web.textFields.matching(feePredicate).firstMatch
+        let feeByIdentifier = web.descendants(matching: .any).matching(identifier: "one_off_fee").firstMatch
+        let formFee = feeByIdentifier.exists ? feeByIdentifier : feeByLabel
         reveal(formFee)
         print("HOMEADMIN_SYNTHETIC_POST_CLASSIFICATION_FEE_CONTROL: role=\(formFee.elementType.rawValue) identifier=\(formFee.identifier) label=\(formFee.label) hittable=\(formFee.isHittable) frame=\(formFee.frame)")
         XCTAssertTrue(formFee.exists, "Second-page fee must reach the unsaved bill form")

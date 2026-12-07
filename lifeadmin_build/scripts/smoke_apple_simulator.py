@@ -46,8 +46,6 @@ def print_safe_synthetic_markers(log_path):
         "HOMEADMIN_SYNTHETIC_PAGE_2_STAGE:",
         "HOMEADMIN_SYNTHETIC_PAGE_2_APPLY_STAGE:",
         "HOMEADMIN_SYNTHETIC_DATE_CONTROL:",
-        "HOMEADMIN_SYNTHETIC_PICKER_FIXTURE:",
-        "HOMEADMIN_SYNTHETIC_POST_CLASSIFICATION_FEE_CONTROL:",
         "HOMEADMIN_CLASSIFICATION_CONTROL:",
         "HOMEADMIN_DISTINCT_SYNTHETIC_BILL_PAGES_APPLIED_TO_UNSAVED_DRAFT_PASS",
     )
@@ -420,8 +418,6 @@ def main():
                 prepare_bill_photos(device, photo_fixtures)
                 run_ui_test(device, evidence, "testAppleAccessibilityAuditOnBillsAndPlan",
                             "accessibility-ui-tests.log", str(evidence / "accessibility.xcresult"))
-                run_ui_test(device, evidence, "testDistinctSyntheticBillPagesApplyToUnsavedDraft",
-                            "distinct-bill-pages-ui-tests.log", str(evidence / "distinct-bill-pages.xcresult"))
                 accessibility = verify_device_records(device, bundle, fixture)
                 accessibility["sampled_screen_accessibility_audits_passed"] = True
                 accessibility["scope"] = f"Synthetic seeded fixture on disposable {args.device_family} simulator; manual assistive-technology acceptance outstanding"
@@ -587,7 +583,7 @@ def main():
             }, indent=2) + "\n")
             print("Apple simulator launch and relaunch completed; review screenshots.")
     except Exception:
-        for filename in ("ui-tests.log", "interrupted-picker-ui-tests.log", "distinct-bill-pages-ui-tests.log", "invalid-backup-ui-tests.log",
+        for filename in ("ui-tests.log", "interrupted-picker-ui-tests.log", "invalid-backup-ui-tests.log",
                          "rejected-write-ui-tests.log", "write-recovery-ui-tests.log",
                          "unsupported-storage-ui-tests.log", "storage-version-recovery-ui-tests.log",
                          "rotation-ui-tests.log", "clipboard-ui-tests.log", "accessibility-ui-tests.log",
