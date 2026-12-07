@@ -957,33 +957,59 @@ final class LifeAdminUITests: XCTestCase {
         let web = app.webViews.firstMatch
         let named = web.descendants(matching: .any)
             .matching(NSPredicate(format: "label == %@", label))
-        let controls = named.allElementsBoundByIndex.filter {
-            [.popUpButton, .button, .other, .textField].contains($0.elementType)
-        }
-        guard let control = controls.first else {
-            let roleSummary = named.allElementsBoundByIndex.map {
+        let matches = named.allElementsBoundByIndex
+        // Prefer the native select role if WebKit exposes one. Some iPadOS
+        // versions expose the labelled HTML select as an Other element.
+        let control = matches.first(where: { $0.elementType == .popUpButton })
+            ?? matches.first(where: { $0.elementType == .button })
+            ?? matches.first(where: { $0.elementType == .textField })
+            ?? matches.first(where: { $0.elementType == .other })
+        guard let control else {
+            let roleSummary = matches.map {
                 "role=\($0.elementType.rawValue) label=\($0.label) enabled=\($0.isEnabled) hittable=\($0.isHittable) frame=\($0.frame)"
             }.joined(separator: "; ")
             print("HOMEADMIN_CLASSIFICATION_CONTROL: label=\(label) matches=\(roleSummary)")
             XCTFail("WebKit must expose the labelled bill classification control")
             return
         }
+
+        let roleSummary = matches.map {
+            "role=\($0.elementType.rawValue) identifier=\($0.identifier) label=\($0.label) enabled=\($0.isEnabled) hittable=\($0.isHittable) frame=\($0.frame)"
+        }.joined(separator: "; ")
+        print("HOMEADMIN_CLASSIFICATION_CONTROL: label=\(label) selected=\(value) targetRole=\(control.elementType.rawValue) matches=\(roleSummary)")
         reveal(control)
         XCTAssertTrue(control.isEnabled, "Bill classification control must be enabled")
-        tapSettledControl(control)
+
+        if control.elementType == .other {
+            // The exact accessible label maps to the visible HTML <select>.
+            // Use only its observed hittable center after reveal confirms its
+            // frame sits inside the WebView viewport.
+            let centre = CGPoint(x: control.frame.midX, y: control.frame.midY)
+            XCTAssertTrue(control.isHittable, "The labelled classification select must be hittable")
+            XCTAssertTrue(web.frame.contains(centre), "The labelled classification select must be inside the visible WebView")
+            control.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        } else {
+            tapSettledControl(control)
+        }
 
         let option = app.descendants(matching: .any)
             .matching(NSPredicate(format: "label == %@", value)).firstMatch
         if option.waitForExistence(timeout: 3) {
             option.tap()
-            return
+        } else {
+            let wheel = app.pickerWheels.firstMatch
+            XCTAssertTrue(wheel.waitForExistence(timeout: 5), "Native select should expose its option list or picker wheel")
+            wheel.adjust(toPickerWheelValue: value)
+            let done = app.toolbars.buttons["Done"].firstMatch
+            if done.waitForExistence(timeout: 3) { done.tap() }
         }
 
-        let wheel = app.pickerWheels.firstMatch
-        XCTAssertTrue(wheel.waitForExistence(timeout: 5), "Native select should expose its option list or picker wheel")
-        wheel.adjust(toPickerWheelValue: value)
-        let done = app.toolbars.buttons["Done"].firstMatch
-        if done.waitForExistence(timeout: 3) { done.tap() }
+        let selected = web.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == %@", label))
+            .allElementsBoundByIndex
+            .first(where: { [.popUpButton, .button, .textField, .other].contains($0.elementType) })
+        XCTAssertEqual(selected?.value as? String, value,
+                       "The exact \(label) control must report the chosen value after selection")
     }
 
     private func billDateControl() -> XCUIElement {
@@ -1218,7 +1244,7 @@ final class LifeAdminUITests: XCTestCase {
         let formProvider = app.textFields.matching(
             NSPredicate(format: "label CONTAINS[c] %@", "Provider or organisation")
         ).firstMatch
-        let formAmount = app.textFields.matching(NSPredicate(format: "label == %@", "Amount")).firstMatch
+        let formAmount = app.textFields.matching(NSPredicate(format: "label == %@", "Bill amount")).firstMatch
         XCTAssertTrue(formProvider.waitForExistence(timeout: 10), "Provider must survive initial bill classification")
         XCTAssertTrue(formAmount.waitForExistence(timeout: 10), "Monthly amount must survive initial bill classification")
         XCTAssertEqual(formProvider.value as? String, "Sky")
