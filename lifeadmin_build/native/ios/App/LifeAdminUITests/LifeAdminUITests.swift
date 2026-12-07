@@ -1012,9 +1012,8 @@ final class LifeAdminUITests: XCTestCase {
                        "The exact \(label) control must report the chosen value after selection")
     }
 
-    private func billDateControl() -> XCUIElement {
+    private func billDateControl(_ name: String = "Contract end date (optional)") -> XCUIElement {
         // WebKit exposes a separate static caption with the same accessible name.
-        let name = "Contract end date (optional)"
         let web = app.webViews.firstMatch
         for type in [XCUIElement.ElementType.textField, .button, .datePicker, .other] {
             let control = web.descendants(matching: type).matching(NSPredicate(format: "label == %@", name)).firstMatch
@@ -1256,13 +1255,10 @@ final class LifeAdminUITests: XCTestCase {
         XCTAssertEqual(formAmount.value as? String, "85.00")
 
         let web = app.webViews.firstMatch
-        let feePredicate = NSPredicate(format: "label CONTAINS[c] %@", "Separate one-off fee (GBP)")
-        let feeByLabel = web.textFields.matching(feePredicate).firstMatch
-        let feeByIdentifier = web.descendants(matching: .any).matching(identifier: "one_off_fee").firstMatch
-        let formFee = feeByIdentifier.exists ? feeByIdentifier : feeByLabel
-        reveal(formFee)
-        print("HOMEADMIN_SYNTHETIC_POST_CLASSIFICATION_FEE_CONTROL: role=\(formFee.elementType.rawValue) identifier=\(formFee.identifier) label=\(formFee.label) hittable=\(formFee.isHittable) frame=\(formFee.frame)")
-        XCTAssertTrue(formFee.exists, "Second-page fee must reach the unsaved bill form")
+        let fees = web.textFields.matching(NSPredicate(format: "identifier == %@ OR label BEGINSWITH[c] %@", "one_off_fee", "Separate one-off fee"))
+        let formFee = fees.firstMatch
+        XCTAssertTrue(formFee.waitForExistence(timeout: 10), "Second-page fee must reach the unsaved bill form")
+        XCTAssertEqual(fees.count, 1)
         XCTAssertEqual(formFee.value as? String, "15.00")
 
         let dateSection = app.descendants(matching: .any)
@@ -1270,8 +1266,7 @@ final class LifeAdminUITests: XCTestCase {
         XCTAssertTrue(dateSection.waitForExistence(timeout: 10), "The unsaved form must expose the contract date section")
         reveal(dateSection)
         dateSection.tap()
-        let formDate = app.webViews.firstMatch.descendants(matching: .any)
-            .matching(NSPredicate(format: "label CONTAINS[c] %@", "Contract expiry")).firstMatch
+        let formDate = billDateControl("Contract expiry")
         XCTAssertTrue(formDate.waitForExistence(timeout: 10), "Merged date must survive initial bill classification")
         XCTAssertEqual(normalizedReviewDate(formDate), "2027-03-31")
 
