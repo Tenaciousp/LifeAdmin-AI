@@ -12,6 +12,7 @@ public class LifeAdminBillPhotoPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerView
     public let identifier = "LifeAdminBillPhotoPlugin"
     public let jsName = "LifeAdminBillPhoto"
     public let pluginMethods: [CAPPluginMethod] = [CAPPluginMethod(name: "readBillPhoto", returnType: CAPPluginReturnPromise)]
+    private weak var activePicker: UIViewController?
     private var pending: CAPPluginCall?
     private var token: UUID?
 
@@ -33,6 +34,7 @@ public class LifeAdminBillPhotoPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerView
                 configuration.selectionLimit = 1
                 let picker = PHPickerViewController(configuration: configuration)
                 picker.delegate = self
+                self.activePicker = picker
                 controller.present(picker, animated: true)
                 picker.presentationController?.delegate = self
             } else {
@@ -48,8 +50,9 @@ public class LifeAdminBillPhotoPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerView
                         picker.sourceType = .camera
                         picker.cameraCaptureMode = .photo
                         picker.delegate = self
+                        self.activePicker = picker
                         controller.present(picker, animated: true)
-                picker.presentationController?.delegate = self
+                        picker.presentationController?.delegate = self
                     }
                 }
             }
@@ -57,13 +60,28 @@ public class LifeAdminBillPhotoPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerView
     }
 
     public func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+        guard presentationController.presentedViewController === activePicker else { return }
+        activePicker = nil
         finish(["status": "cancelled"])
     }
 
+    private func afterDismissal(of picker: UIViewController, perform: @escaping (UUID) -> Void) {
+        guard picker === activePicker, let requestToken = token else { return }
+        activePicker = nil
+        picker.dismiss(animated: true) {
+            guard self.token == requestToken else { return }
+            perform(requestToken)
+        }
+    }
+
     public func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
-        picker.dismiss(animated: true)
-        guard let provider = results.first?.itemProvider else { finish(["status": "cancelled"]); return }
-        let requestToken = token
+        afterDismissal(of: picker) { requestToken in
+            guard let provider = results.first?.itemProvider else { self.finish(["status": "cancelled"]); return }
+            self.readPhoto(provider, requestToken)
+        }
+    }
+
+    private func readPhoto(_ provider: NSItemProvider, _ requestToken: UUID) {
         startTimeout(requestToken)
         // The picker owns this temporary URL. Downsample during its callback; do not copy or retain it.
         provider.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { url, _ in
@@ -85,14 +103,18 @@ public class LifeAdminBillPhotoPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerView
     }
 
     public func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
-        picker.dismiss(animated: true)
-        finish(["status": "cancelled"])
+        afterDismissal(of: picker) { _ in self.finish(["status": "cancelled"]) }
     }
 
     public func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
-        picker.dismiss(animated: true)
-        guard let image = info[.originalImage] as? UIImage else { finish(["status": "unreadable"]); return }
-        let requestToken = token
+        let image = info[.originalImage] as? UIImage
+        afterDismissal(of: picker) { requestToken in
+            guard let image else { self.finish(["status": "unreadable"]); return }
+            self.readCameraImage(image, requestToken)
+        }
+    }
+
+    private func readCameraImage(_ image: UIImage, _ requestToken: UUID) {
         startTimeout(requestToken)
         DispatchQueue.global(qos: .userInitiated).async {
             let ratio = min(1, 3000 / max(image.size.width, image.size.height))

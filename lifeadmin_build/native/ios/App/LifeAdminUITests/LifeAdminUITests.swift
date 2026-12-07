@@ -1169,6 +1169,9 @@ final class LifeAdminUITests: XCTestCase {
         _ = syntheticBillPhoto(at: 1)
         cancelPicker.tap()
         XCTAssertTrue(app.staticTexts["Photo selection cancelled. Your bill details are unchanged."].waitForExistence(timeout: 10), "Cancelling the second-page picker must preserve the current review")
+        let gallery = app.otherElements.matching(identifier: "PXZoomablePhotosLayout-Group").firstMatch
+        XCTAssertFalse(gallery.exists, "The cancellation message must appear only after the system photo gallery closes")
+        XCTAssertTrue(nextPage.isEnabled, "The next-page control must be available after dismissal")
         XCTAssertEqual(amount.value as? String, "85.00", "Cancelling the second picker must preserve the corrected amount")
         XCTAssertEqual(billDateControl().value as? String, emptyDate, "Cancelling the second picker must preserve the original empty date")
         XCTAssertEqual(oneOffFee.value as? String, "")
