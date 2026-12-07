@@ -78,8 +78,24 @@ UNIVERSE = json.loads(os.getenv("UNIVERSE_JSON")) if os.getenv("UNIVERSE_JSON") 
 DRY_RUN = _env_bool("DRY_RUN", True)
 MONTH_KEY = "last_dry_run_month" if DRY_RUN else "last_live_run_month"
 T212_ENV = os.getenv("T212_ENV", "demo").lower()           # "demo" or "live"
-T212_API_KEY = os.getenv("T212_API_KEY", "")
-T212_API_SECRET = os.getenv("T212_API_SECRET", "")
+def _secret(name):
+    """Environment variable first, then a Render Secret File of the same name."""
+    val = os.getenv(name, "").strip()
+    if val:
+        return val
+    for path in (f"/etc/secrets/{name}", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", name)):
+        try:
+            with open(path) as f:
+                val = f.read().strip()
+            if val:
+                return val
+        except OSError:
+            pass
+    return ""
+
+
+T212_API_KEY = _secret("T212_API_KEY")
+T212_API_SECRET = _secret("T212_API_SECRET")
 PIE_NAME = os.getenv("PIE_NAME", "Adaptive ETF Pie")
 PIE_ICON = os.getenv("PIE_ICON", "Coins")
 STATUS_TOKEN = os.getenv("STATUS_TOKEN", "")
@@ -545,7 +561,8 @@ class PieManager:
             return entry
 
     def scheduler(self):
-        log.info(f"[APP] Scheduler started. DRY_RUN={DRY_RUN} env={T212_ENV} pie='{PIE_NAME}'")
+        log.info(f"[APP] Scheduler started. DRY_RUN={DRY_RUN} env={T212_ENV} pie='{PIE_NAME}' "
+                 f"key_set={bool(T212_API_KEY)} secret_set={bool(T212_API_SECRET)}")
         if not self.state.get("analysis"):
             try:
                 self.analyse()
