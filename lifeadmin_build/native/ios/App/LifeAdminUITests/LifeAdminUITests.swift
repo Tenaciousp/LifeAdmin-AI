@@ -1084,16 +1084,19 @@ final class LifeAdminUITests: XCTestCase {
 
     private func logSyntheticDateControl() -> XCUIElement {
         let predicate = NSPredicate(format: "label CONTAINS[c] %@", "Contract end date")
-        let controls = app.webViews.firstMatch.descendants(matching: .any).matching(predicate)
         let active = billDateControl()
-        print("HOMEADMIN_SYNTHETIC_DATE_CONTROL: count=\(controls.count) role=\(active.elementType) label=\(active.label) value=\(String(describing: active.value))")
+        let matching = active.exists && predicate.evaluate(with: active.label)
+        print("HOMEADMIN_SYNTHETIC_DATE_CONTROL: matching=\(matching) role=\(active.elementType) label=\(active.label) value=\(String(describing: active.value))")
         return active
     }
 
     private func syntheticBillPhoto(at index: Int = 0) -> XCUIElement {
         // Photos exposes the capture date in each thumbnail's accessibility label.
         let year = index == 0 ? "1991" : "1992"
-        let matches = app.descendants(matching: .image)
+        // Scope the lookup to the Photos gallery observed in picker diagnostics,
+        // rather than evaluating an app-wide image snapshot.
+        let gallery = app.otherElements.matching(identifier: "PXZoomablePhotosLayout-Group").firstMatch
+        let matches = gallery.descendants(matching: .image)
             .matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "PXGGridLayout-Info", year))
         let photo = matches.firstMatch
         // A newly migrated simulator can show only PHPicker's Loading view.
@@ -1118,9 +1121,12 @@ final class LifeAdminUITests: XCTestCase {
         }
         XCTAssertTrue(ready,
                       "System photo picker should contain the synthetic bill thumbnail")
-        XCTAssertEqual(matches.count, 1, "Each bill fixture must identify exactly one thumbnail")
+        XCTAssertEqual(matches.count, 1, "Each bill fixture must identify exactly one thumbnail in the Photos grid")
+        XCTAssertTrue(photo.label.contains(year),
+                      "Selected thumbnail must match the unique synthetic fixture year")
         XCTAssertTrue(app.frame.contains(photo.frame),
                       "Synthetic bill thumbnail must be visible in the picker")
+        print("HOMEADMIN_SYNTHETIC_PICKER_FIXTURE: index=\(index) fixtureYear=\(year) role=\(photo.elementType.rawValue)")
         return photo
     }
 
@@ -1250,10 +1256,11 @@ final class LifeAdminUITests: XCTestCase {
         XCTAssertEqual(formProvider.value as? String, "Sky")
         XCTAssertEqual(formAmount.value as? String, "85.00")
 
-        let formFee = app.textFields.matching(
-            NSPredicate(format: "label CONTAINS[c] %@", "Separate one-off fee (GBP)")
-        ).firstMatch
-        XCTAssertTrue(formFee.waitForExistence(timeout: 10), "Second-page fee must reach the unsaved bill form")
+        let formFee = app.webViews.firstMatch.descendants(matching: .any)
+            .matching(identifier: "one_off_fee").firstMatch
+        reveal(formFee)
+        print("HOMEADMIN_SYNTHETIC_POST_CLASSIFICATION_FEE_CONTROL: role=\(formFee.elementType.rawValue) identifier=\(formFee.identifier) label=\(formFee.label) hittable=\(formFee.isHittable) frame=\(formFee.frame)")
+        XCTAssertTrue(formFee.exists, "Second-page fee must reach the unsaved bill form")
         XCTAssertEqual(formFee.value as? String, "15.00")
 
         let dateSection = app.descendants(matching: .any)
@@ -1526,6 +1533,12 @@ final class LifeAdminUITests: XCTestCase {
         }
         try audit("support and privacy footer")
         XCTAssertTrue(findings.isEmpty, "Apple accessibility audit found \(findings.count) issue(s); see the complete findings attachment.")
+    }
+
+    @MainActor
+    func testDistinctSyntheticBillPagesApplyToUnsavedDraft() throws {
+        app.launch()
+        assertWorkspaceReady()
         exerciseBillPhotoReviewAndCancellation()
     }
 
