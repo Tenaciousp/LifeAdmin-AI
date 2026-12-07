@@ -152,7 +152,7 @@ final class LifeAdminUITests: XCTestCase {
         reveal(action)
     }
 
-    private func prepareKeyboard(for field: XCUIElement) {
+    private func prepareKeyboard(for field: XCUIElement, retapOnPad: Bool = true) {
         let keyboard = app.keyboards.firstMatch
         if !keyboard.waitForExistence(timeout: 5) {
             // iPad can focus a field with only its compact input toolbar shown.
@@ -186,7 +186,7 @@ final class LifeAdminUITests: XCTestCase {
         // iPad layout changes can drop focus, so reveal and retap there.
         // On iPhone, this scroll can move the focused field under the keyboard;
         // preserve the focus established by the caller instead.
-        if UIDevice.current.userInterfaceIdiom == .pad {
+        if retapOnPad && UIDevice.current.userInterfaceIdiom == .pad {
             reveal(field)
             field.tap()
         }
@@ -890,8 +890,9 @@ final class LifeAdminUITests: XCTestCase {
         XCTAssertFalse(originalBody.isEmpty)
         XCTAssertFalse(app.buttons["Copy message"].isEnabled)
         subject.tap()
-        prepareKeyboard(for: subject)
+        prepareKeyboard(for: subject, retapOnPad: false)
         subject.typeText(" CI cancelled")
+        XCTAssertTrue((subject.value as? String)?.contains("CI cancelled") == true)
         closeKeyboard()
         let cancel = app.buttons["Cancel message edit"]
         reveal(cancel)
@@ -903,12 +904,13 @@ final class LifeAdminUITests: XCTestCase {
         XCTAssertEqual(body.value as? String, originalBody)
         reveal(subject)
         subject.tap()
-        prepareKeyboard(for: subject)
+        prepareKeyboard(for: subject, retapOnPad: false)
         subject.typeText(" CI reviewed 7319")
-        closeKeyboard()
+        // Move directly to the body with the keyboard open. reveal accounts
+        // for the keyboard frame when locating the next input.
         reveal(body)
         body.tap()
-        prepareKeyboard(for: body)
+        prepareKeyboard(for: body, retapOnPad: false)
         body.typeText(" CI reviewed body 7319")
         closeKeyboard()
         print("HOMEADMIN_MESSAGE_EDIT_STAGE: edited subject and body")
