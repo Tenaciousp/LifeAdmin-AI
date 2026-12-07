@@ -76,6 +76,7 @@ DEFAULT_UNIVERSE = [
 UNIVERSE = json.loads(os.getenv("UNIVERSE_JSON")) if os.getenv("UNIVERSE_JSON") else DEFAULT_UNIVERSE
 
 DRY_RUN = _env_bool("DRY_RUN", True)
+MONTH_KEY = "last_dry_run_month" if DRY_RUN else "last_live_run_month"
 T212_ENV = os.getenv("T212_ENV", "demo").lower()           # "demo" or "live"
 T212_API_KEY = os.getenv("T212_API_KEY", "")
 T212_API_SECRET = os.getenv("T212_API_SECRET", "")
@@ -530,7 +531,8 @@ class PieManager:
                     entry.update({"action": "pie created" if created else "pie updated", "pie_id": pie_id,
                                   "instrument_shares": shares})
                     log.info(f"[T212] {entry['action']} ({T212_ENV}): {shares}")
-                self.state["last_run_month"] = datetime.now(UK).strftime("%Y-%m")
+                # Dry and live runs are tracked apart, so a dry run never blocks the live monthly run.
+                self.state[MONTH_KEY] = datetime.now(UK).strftime("%Y-%m")
                 self.last_error = None
             except Exception as e:  # noqa: BLE001
                 log.error(f"[RUN] {traceback.format_exc()}")
@@ -553,7 +555,7 @@ class PieManager:
                 self.last_error = str(e)
         while True:
             now = datetime.now(UK)
-            due = (now.strftime("%Y-%m") != self.state.get("last_run_month") and now.day <= RUN_DAY_MAX
+            due = (now.strftime("%Y-%m") != self.state.get(MONTH_KEY) and now.day <= RUN_DAY_MAX
                    and now.weekday() < 5 and now.hour >= RUN_HOUR)
             if due:
                 self.run()
@@ -586,7 +588,7 @@ def status():
     groups = {u["yahoo"]: u["group"] for u in UNIVERSE}
     return jsonify({"mode": "DRY_RUN" if DRY_RUN else "LIVE", "env": T212_ENV, "pie_name": PIE_NAME,
                     "pie_id": manager.state.get("pie_id"), "running": manager.running,
-                    "last_run_month": manager.state.get("last_run_month"), "last_error": manager.last_error,
+                    "last_run_month": manager.state.get(MONTH_KEY), "last_error": manager.last_error,
                     "live_weights": manager.state.get("live_weights"), "analysis": manager.state.get("analysis"),
                     "runs": manager.state.get("runs", [])[-12:], "names": names, "groups": groups,
                     "ticker_map": manager.state.get("ticker_map")})
