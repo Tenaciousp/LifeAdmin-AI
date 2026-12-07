@@ -103,6 +103,7 @@ MIN_TRAIN_ROWS = _env_int("MIN_TRAIN_ROWS", 150)
 MIN_ASSETS = _env_int("MIN_ASSETS", 6)
 MIN_OOS_MONTHS = _env_int("MIN_OOS_MONTHS", 36)
 SHARPE_MARGIN = _env_float("SHARPE_MARGIN", 0.10)
+ALLOW_CORE_ONLY = _env_bool("ALLOW_CORE_ONLY", True)   # hold only the core ETF when it has beaten both
 DD_TOLERANCE = _env_float("DD_TOLERANCE", 0.05)
 
 # --- Schedule (UK time): first weekdays of the month, after 10:00 ---
@@ -121,7 +122,8 @@ log = logging.getLogger("pie")
 # =====================================================================
 def fetch_yahoo(symbol):
     url = f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
-    params = {"range": "max", "interval": "1d", "events": "div,split"}
+    # Explicit period: with range=max Yahoo silently returns monthly bars.
+    params = {"period1": 0, "period2": int(time.time()), "interval": "1d", "events": "div,split"}
     r = requests.get(url, params=params, headers={"User-Agent": "Mozilla/5.0"}, timeout=30)
     r.raise_for_status()
     res = r.json()["chart"]["result"][0]
@@ -153,6 +155,8 @@ def load_prices(universe, fetcher=fetch_yahoo):
         except Exception as e:  # noqa: BLE001
             log.error(f"[DATA] {u['yahoo']} failed: {e}")
         time.sleep(0.5)
+    if not prices:
+        raise RuntimeError("No price data downloaded for any ETF")
     return pd.DataFrame(prices).sort_index()
 
 
@@ -341,17 +345,25 @@ def run_analysis(daily, universe, prev_live=None):
     stats = {k: perf(rec[k]) for k in rec}
     for k in ("learned", "baseline"):
         stats[k]["annual_turnover"] = float(np.mean(turnover[k]) * 12) if turnover[k] else 0.0
-    recent = {k: perf(rec[k][-36:]) for k in ("learned", "baseline")}
+    recent = {k: perf(rec[k][-36:]) for k in ("learned", "baseline", "core")}
     L, B = stats["learned"], stats["baseline"]
     trusted = (L.get("months", 0) >= MIN_OOS_MONTHS
                and L["sharpe"] >= B["sharpe"] + SHARPE_MARGIN
                and L["max_dd"] >= B["max_dd"] - DD_TOLERANCE
                and recent["learned"].get("sharpe", -9) >= recent["baseline"].get("sharpe", 9) - SHARPE_MARGIN)
     use = "learned" if trusted else "baseline"
-    target = construct(scores, v, groups, risk_on, use == "learned", core)
+    C, U = stats["core"], stats[use]
+    if (ALLOW_CORE_ONLY and core in v.index and C.get("months", 0) >= MIN_OOS_MONTHS
+            and C["sharpe"] >= U["sharpe"] + SHARPE_MARGIN
+            and recent["core"].get("sharpe", -9) >= recent[use].get("sharpe", 9) - SHARPE_MARGIN):
+        use = "core"     # simple buy-and-hold of the core ETF has been the better risk-adjusted choice
+    if use == "core":
+        target = pd.Series({core: 1.0})
+    else:
+        target = construct(scores, v, groups, risk_on, use == "learned", core)
     final, to = smooth(target, prev_live)
     return {
-        "asof": t.strftime("%Y-%m-%d"), "decision": use, "trusted": bool(trusted), "risk_on": risk_on,
+        "asof": daily.index[-1].strftime("%Y-%m-%d"), "decision": use, "trusted": bool(trusted), "risk_on": risk_on,
         "stats": stats, "recent_36m": recent, "curve": curve,
         "target_raw": {a: round(float(x), 4) for a, x in target.items()},
         "target": {a: round(float(x), 4) for a, x in final.items()},
@@ -657,7 +669,7 @@ function render(s){snap=s;const a=s.analysis;
  $("mode").textContent=s.mode==="LIVE"?"LIVE · "+s.env:"DRY RUN";$("mode").className="badge "+(s.mode==="LIVE"?"b-live":"b-dry");
  const e=$("error");e.style.display=s.last_error?"block":"none";e.textContent=s.last_error?"Last error: "+s.last_error:"";
  if(!a){$("updated").textContent=s.running?"first analysis running…":"no analysis yet";return;}
- $("decision").textContent=a.decision==="learned"?"Using learned weights":"Using baseline weights";$("decision").className="badge "+(a.trusted?"b-ok":"b-no");
+ $("decision").textContent={learned:"Using learned weights",baseline:"Using baseline weights",core:"Using core ETF only"}[a.decision]||a.decision;$("decision").className="badge "+(a.trusted?"b-ok":"b-no");
  $("regime").textContent=a.risk_on?"Trend: risk-on":"Trend: risk-off";$("regime").className="badge "+(a.risk_on?"b-ok":"b-no");
  $("updated").textContent="data to "+a.asof+" · computed "+new Date(a.computed_at).toLocaleString()+(s.pie_id?" · pie id "+s.pie_id:"");
  const live=s.live_weights||{},keys=[...new Set([...Object.keys(a.target),...Object.keys(live)])].sort((x,y)=>(a.target[y]||0)-(a.target[x]||0));
@@ -669,7 +681,7 @@ function render(s){snap=s;const a=s.analysis;
  const st=a.stats;table($("stats"),["","Months","CAGR","Volatility","Sharpe","Max drawdown","Turnover/yr"],LINES.map(([k,,l])=>{const x=st[k]||{};
   return "<tr><td>"+l+"</td><td>"+(x.months||"–")+'</td><td class="'+sign(x.cagr)+'">'+pct(x.cagr)+"</td><td>"+pct(x.vol)+"</td><td>"+(x.sharpe??0).toFixed(2)+
   '</td><td class="neg">'+pct(x.max_dd)+"</td><td>"+(x.annual_turnover!=null?pct(x.annual_turnover,0):"–")+"</td></tr>";}),"");
- $("why").textContent=a.trusted?"The learned allocation beat the baseline out of sample (Sharpe margin and drawdown checks passed), so the pie uses it.":
+ $("why").textContent=a.decision==="core"?"Holding the core global ETF alone beat both the learned and baseline allocations on risk-adjusted return out of sample (full period and last 36 months), so the pie holds only that ETF. Set ALLOW_CORE_ONLY=false to always use a diversified allocation.":a.trusted?"The learned allocation beat the baseline out of sample (Sharpe margin and drawdown checks passed), so the pie uses it.":
   "The learned allocation did not beat the baseline by the required margin out of sample, so the pie uses the baseline (inverse volatility with trend filter). The model keeps learning each month.";
  curve(a.curve||[]);
  const names={mom_1:"1-month momentum",mom_3:"3-month momentum",mom_6:"6-month momentum",mom_12_1:"12-1 month momentum",vol_3m:"3-month volatility",trend_10m:"Distance from 10-month average",dd_6m:"Drawdown from 6-month high"};
