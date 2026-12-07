@@ -140,7 +140,7 @@ export default function LocalApp() {
     setEntryDirty(true);
     const group = billGroups.find((item: any) => item.id === groupId);
     const reviewedDraft = !category && !editing ? reviewedUnclassifiedDraft.current : null;
-    const next = group ? { bill_group_id: group.id } : {};
+    const next: Record<string, string> = group ? { bill_group_id: group.id } : {};
     setFieldErrors({}); setError(""); setCategory(""); setGoal("");
     setDetails(preserveReviewedFieldsOnInitialClassification(next, reviewedDraft));
   }

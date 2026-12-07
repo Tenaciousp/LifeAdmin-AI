@@ -953,10 +953,24 @@ final class LifeAdminUITests: XCTestCase {
         cancel.tap()
     }
 
-    private func chooseBillSelectValue(identifier: String, value: String) {
-        let control = app.descendants(matching: .any).matching(identifier: identifier).firstMatch
-        XCTAssertTrue(control.waitForExistence(timeout: 10), "Find bill classification control")
-        control.tap()
+    private func chooseBillSelectValue(label: String, value: String) {
+        let web = app.webViews.firstMatch
+        let named = web.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == %@", label))
+        let controls = named.allElementsBoundByIndex.filter {
+            [.popUpButton, .button, .other, .textField].contains($0.elementType)
+        }
+        guard let control = controls.first else {
+            let roleSummary = named.allElementsBoundByIndex.map {
+                "role=\($0.elementType.rawValue) label=\($0.label) enabled=\($0.isEnabled) hittable=\($0.isHittable) frame=\($0.frame)"
+            }.joined(separator: "; ")
+            print("HOMEADMIN_CLASSIFICATION_CONTROL: label=\(label) matches=\(roleSummary)")
+            XCTFail("WebKit must expose the labelled bill classification control")
+            return
+        }
+        reveal(control)
+        XCTAssertTrue(control.isEnabled, "Bill classification control must be enabled")
+        tapSettledControl(control)
 
         let option = app.descendants(matching: .any)
             .matching(NSPredicate(format: "label == %@", value)).firstMatch
@@ -1197,9 +1211,9 @@ final class LifeAdminUITests: XCTestCase {
 
         // The reviewed draft starts untyped. Classify Sky as broadband only
         // after applying, then verify the first classification kept approved fields.
-        chooseBillSelectValue(identifier: "bill_group_id", value: "Phone, internet and TV")
-        chooseBillSelectValue(identifier: "bill_type_id", value: "Broadband / internet")
-        chooseBillSelectValue(identifier: "goal_id", value: "Get a better deal / reduce cost")
+        chooseBillSelectValue(label: "Bill category", value: "Phone, internet and TV")
+        chooseBillSelectValue(label: "Which bill is it?", value: "Broadband / internet")
+        chooseBillSelectValue(label: "What would you like help with?", value: "Get a better deal / reduce cost")
 
         let formProvider = app.textFields.matching(
             NSPredicate(format: "label CONTAINS[c] %@", "Provider or organisation")
