@@ -125,6 +125,26 @@ test('distinct synthetic pages add a missing field while preserving corrected va
  assert.equal(merged.conflict,'');
  assert.deepEqual(merged.fields,{...corrected,contract_end_date:'2027-05-05'});
 });
+test('cropped date and fee require a same-bill decision and preserve edited values',()=>{
+ const identity={provider:'Sky',amount:'89.00',contract_end_date:'',one_off_fee:''};
+ const previous={...identity,amount:'85.00'};
+ const page={provider:'',amount:'',contract_end_date:'2027-03-31',one_off_fee:'15.00'};
+ const edited=new Set(['amount']);
+ const pending=mergeBillPage(previous,page,edited,identity);
+ assert.equal(pending.needsSameBillConfirmation,true);
+ assert.equal(pending.fields,previous);
+ assert.equal(pending.identity,identity);
+ const accepted=mergeBillPage(previous,page,edited,identity,true);
+ assert.deepEqual(accepted.fields,{...previous,contract_end_date:'2027-03-31',one_off_fee:'15.00'});
+ assert.deepEqual(accepted.identity,identity);
+ const clearedFee=mergeBillPage(previous,page,new Set(['amount','one_off_fee']),identity,true);
+ assert.equal(clearedFee.fields.one_off_fee,'');
+ for(const conflicting of [{...page,provider:'Other Broadband'},{...page,amount:'90.00'}]){
+  const rejected=mergeBillPage(previous,conflicting,edited,identity,true);
+  assert.ok(rejected.conflict);
+  assert.equal(rejected.fields,previous);
+ }
+});
 test('different-provider or conflicting-amount pages never contribute dates or fees',()=>{
  const original={provider:'Sky',amount:'89.00',contract_end_date:'',one_off_fee:''};
  for(const page of [
@@ -138,20 +158,25 @@ test('different-provider or conflicting-amount pages never contribute dates or f
   assert.equal(result.fields.one_off_fee,'');
  }
 });
-test('additional-page review resets consent and blocks apply while reading',()=>{
+function setupAdditionalPageReview(){
  const source=fs.readFileSync(new URL('../../BillPhotoReview.tsx',import.meta.url),'utf8');
  const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText;
- const exports={},states=[];let index=0,intakeProps,applied=[];
+ const exports={},states=[];let index=0,applied=[];
  vm.runInNewContext(compiled,{exports,document:{getElementById:()=>null},require:name=>name==='react'?{
   useState:initial=>{const i=index++;if(!(i in states))states[i]=initial;return [states[i],value=>{states[i]=typeof value==='function'?value(states[i]):value;}];},
   useEffect:()=>{}
- }:name.includes('BillPhotoIntake')?{default:props=>{intakeProps=props;return null;}}:name.includes('bill-intake')?{confirmBillReview,mergeBillPage}:require(name)});
+ }:name.includes('BillPhotoIntake')?{default:()=>null}:name.includes('bill-intake')?{confirmBillReview,mergeBillPage}:require(name)});
  const candidates={provider:'Fictional Energy',amount:'89.00',contract_end_date:'',one_off_fee:''};
  const render=()=>{index=0;const tree=exports.default({candidates,onApply:value=>applied.push(value),onCancel(){},onBusy(){}});const nodes=[];const visit=n=>{if(Array.isArray(n))n.forEach(visit);else if(n?.props){nodes.push(n);visit(n.props.children);}};visit(tree);return nodes;};
+ return {render,applied};
+}
+
+test('additional-page review resets consent and blocks apply while reading',()=>{
+ const {render,applied}=setupAdditionalPageReview();
  let nodes=render();
  nodes.find(n=>n.type==='input'&&n.props.type==='checkbox').props.onChange({target:{checked:true}});
  nodes=render();assert.equal(nodes.find(n=>n.type==='input'&&n.props.type==='checkbox').props.checked,true);
- intakeProps=nodes.find(n=>n.props.additional).props;
+ const intakeProps=nodes.find(n=>n.props.additional).props;
  intakeProps.onBusy(true);nodes=render();
  assert.equal(nodes.find(n=>n.type==='button'&&String(n.props.children).includes('Apply')).props.disabled,true);
  assert.ok(nodes.filter(n=>n.type==='input'&&n.props.type==='text').every(n=>n.props.disabled));
@@ -162,6 +187,38 @@ test('additional-page review resets consent and blocks apply while reading',()=>
  nodes=render();
  assert.equal(nodes.find(n=>n.type==='input'&&n.props.type==='checkbox').props.checked,false);
  assert.equal(nodes.find(n=>n.type==='input'&&n.props.type==='date').props.value,'2027-05-05');
+});
+
+test('cropped page discard and acceptance each preserve edits and require fresh final consent',()=>{
+ const {render,applied}=setupAdditionalPageReview();
+ const find=(predicate)=>render().find(predicate).props;
+ const intake=()=>find(n=>n.props.additional);
+ const button=text=>find(n=>n.type==='button'&&n.props.children===text);
+ const input=type=>find(n=>n.type==='input'&&n.props.type===type);
+ const cropped={provider:'',amount:'',contract_end_date:'2027-03-31',one_off_fee:'15.00'};
+ find(n=>n.type==='input'&&n.props.value==='89.00').onChange({target:{value:'85.00'}});
+ for(const action of ['Discard this page and edit manually','Yes, add to this bill']){
+  input('checkbox').onChange({target:{checked:true}});
+  const picker=intake();
+  picker.onBusy(true);
+  assert.equal(picker.onReview(cropped),false);
+  picker.onBusy(false);
+  assert.equal(input('date').value,'');
+  assert.equal(input('checkbox').disabled,true);
+  assert.equal(button('Apply reviewed details to bill form').disabled,true);
+  find(n=>n.type==='form').onSubmit({preventDefault(){}});
+  assert.equal(applied.length,0);
+  button(action).onClick();
+  assert.equal(input('checkbox').checked,false);
+  if(action.startsWith('Discard'))assert.equal(input('date').value,'');
+ }
+ assert.equal(input('date').value,'2027-03-31');
+ assert.equal(button('Apply reviewed details to bill form').disabled,true);
+ input('checkbox').onChange({target:{checked:true}});
+ find(n=>n.type==='form').onSubmit({preventDefault(){}});
+ assert.equal(applied.length,1);
+ assert.equal(applied[0].amount,'85.00');
+ assert.equal(applied[0].one_off_fee,'15.00');
 });
 
 test('cleared identity fields reject incompatible pages and preserve candidate values',()=>{

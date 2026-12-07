@@ -44,7 +44,7 @@ export function confirmBillReview(fields, confirmed) {
 }
 
 // Merge a later page only when it belongs to the same bill. Touched fields, including deliberate clears, stay untouched.
-export function mergeBillPage(previous, page, edited = new Set(), identity = previous) {
+export function mergeBillPage(previous, page, edited = new Set(), identity = previous, sameBillConfirmed = false) {
   const normalize = value => typeof value === 'string' ? value.trim().toLocaleLowerCase('en-GB') : '';
   const knownProvider = normalize(identity?.provider), newProvider = normalize(page?.provider);
   if (knownProvider && newProvider && knownProvider !== newProvider)
@@ -52,6 +52,10 @@ export function mergeBillPage(previous, page, edited = new Set(), identity = pre
   const knownAmount = amount(identity?.amount), newAmount = amount(page?.amount);
   if (knownAmount && newAmount && knownAmount !== newAmount)
     return {fields:previous, identity, conflict:'This page shows a different monthly amount. Check it as a separate bill instead of combining details.'};
+  if (!newProvider && !newAmount && !sameBillConfirmed &&
+      ['contract_end_date','one_off_fee'].some(key => page?.[key] && !previous[key] && !edited.has(key))) {
+    return {fields:previous, identity, conflict:'', needsSameBillConfirmation:true};
+  }
   const fields = {...previous};
   for (const key of ['provider','amount','contract_end_date','one_off_fee']) {
     if (!edited.has(key) && !fields[key] && page?.[key]) fields[key] = page[key];

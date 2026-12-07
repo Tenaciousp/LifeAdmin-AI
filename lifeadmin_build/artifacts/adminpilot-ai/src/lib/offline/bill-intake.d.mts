@@ -10,8 +10,9 @@ export function mergeBillPage(
   previous: IntakeFields,
   page: IntakeFields,
   edited?: ReadonlySet<keyof IntakeFields>,
-  identity?: IntakeFields
-): {fields: IntakeFields; identity: IntakeFields; conflict: string};
+  identity?: IntakeFields,
+  sameBillConfirmed?: boolean
+): {fields: IntakeFields; identity: IntakeFields; conflict: string; needsSameBillConfirmation?: boolean};
 
 
 export function preserveReviewedFieldsOnInitialClassification(
