@@ -152,7 +152,7 @@ final class LifeAdminUITests: XCTestCase {
         reveal(action)
     }
 
-    private func prepareKeyboard(for field: XCUIElement) {
+    private func prepareKeyboard(for field: XCUIElement, retapOnPad: Bool = true) {
         let keyboard = app.keyboards.firstMatch
         if !keyboard.waitForExistence(timeout: 5) {
             // iPad can focus a field with only its compact input toolbar shown.
@@ -186,7 +186,7 @@ final class LifeAdminUITests: XCTestCase {
         // iPad layout changes can drop focus, so reveal and retap there.
         // On iPhone, this scroll can move the focused field under the keyboard;
         // preserve the focus established by the caller instead.
-        if UIDevice.current.userInterfaceIdiom == .pad {
+        if retapOnPad && UIDevice.current.userInterfaceIdiom == .pad {
             reveal(field)
             field.tap()
         }
@@ -890,8 +890,9 @@ final class LifeAdminUITests: XCTestCase {
         XCTAssertFalse(originalBody.isEmpty)
         XCTAssertFalse(app.buttons["Copy message"].isEnabled)
         subject.tap()
-        prepareKeyboard(for: subject)
+        prepareKeyboard(for: subject, retapOnPad: false)
         subject.typeText(" CI cancelled")
+        XCTAssertTrue((subject.value as? String)?.contains("CI cancelled") == true)
         closeKeyboard()
         let cancel = app.buttons["Cancel message edit"]
         reveal(cancel)
@@ -903,12 +904,13 @@ final class LifeAdminUITests: XCTestCase {
         XCTAssertEqual(body.value as? String, originalBody)
         reveal(subject)
         subject.tap()
-        prepareKeyboard(for: subject)
+        prepareKeyboard(for: subject, retapOnPad: false)
         subject.typeText(" CI reviewed 7319")
-        closeKeyboard()
+        // Move directly to the body with the keyboard open. reveal accounts
+        // for the keyboard frame when locating the next input.
         reveal(body)
         body.tap()
-        prepareKeyboard(for: body)
+        prepareKeyboard(for: body, retapOnPad: false)
         body.typeText(" CI reviewed body 7319")
         closeKeyboard()
         print("HOMEADMIN_MESSAGE_EDIT_STAGE: edited subject and body")
@@ -953,14 +955,150 @@ final class LifeAdminUITests: XCTestCase {
         cancel.tap()
     }
 
-    private func syntheticBillPhoto() -> XCUIElement {
-        // The iPad picker also exposes collection cells for sidebar albums.
-        // Select an actual thumbnail from the photo grid, not the first cell.
-        // The imported synthetic bill is the newest photo; value assertions
-        // below ensure the selected image really contains the fixture.
-        let photo = app.images.matching(identifier: "PXGGridLayout-Info")
-            .matching(NSPredicate(format: "label BEGINSWITH %@", "Photo,"))
-            .firstMatch
+    private func chooseBillSelectValue(label: String, value: String) {
+        let web = app.webViews.firstMatch
+        let named = web.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == %@", label))
+        let matches = named.allElementsBoundByIndex
+        // Prefer the native select role if WebKit exposes one. Some iPadOS
+        // versions expose the labelled HTML select as an Other element.
+        let control = matches.first(where: { $0.elementType == .popUpButton })
+            ?? matches.first(where: { $0.elementType == .button })
+            ?? matches.first(where: { $0.elementType == .textField })
+            ?? matches.first(where: { $0.elementType == .other })
+        guard let control else {
+            let roleSummary = matches.map {
+                "role=\($0.elementType.rawValue) label=\($0.label) enabled=\($0.isEnabled) hittable=\($0.isHittable) frame=\($0.frame)"
+            }.joined(separator: "; ")
+            print("HOMEADMIN_CLASSIFICATION_CONTROL: label=\(label) matches=\(roleSummary)")
+            XCTFail("WebKit must expose the labelled bill classification control")
+            return
+        }
+
+        let roleSummary = matches.map {
+            "role=\($0.elementType.rawValue) identifier=\($0.identifier) label=\($0.label) enabled=\($0.isEnabled) hittable=\($0.isHittable) frame=\($0.frame)"
+        }.joined(separator: "; ")
+        print("HOMEADMIN_CLASSIFICATION_CONTROL: label=\(label) selected=\(value) targetRole=\(control.elementType.rawValue) matches=\(roleSummary)")
+        reveal(control)
+        XCTAssertTrue(control.isEnabled, "Bill classification control must be enabled")
+
+        if control.elementType == .other {
+            // The exact accessible label maps to the visible HTML <select>.
+            // Use only its observed hittable center after reveal confirms its
+            // frame sits inside the WebView viewport.
+            let centre = CGPoint(x: control.frame.midX, y: control.frame.midY)
+            XCTAssertTrue(control.isHittable, "The labelled classification select must be hittable")
+            XCTAssertTrue(web.frame.contains(centre), "The labelled classification select must be inside the visible WebView")
+            control.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        } else {
+            tapSettledControl(control)
+        }
+
+        let option = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == %@", value)).firstMatch
+        if option.waitForExistence(timeout: 3) {
+            option.tap()
+        } else {
+            let wheel = app.pickerWheels.firstMatch
+            XCTAssertTrue(wheel.waitForExistence(timeout: 5), "Native select should expose its option list or picker wheel")
+            wheel.adjust(toPickerWheelValue: value)
+            let done = app.toolbars.buttons["Done"].firstMatch
+            if done.waitForExistence(timeout: 3) { done.tap() }
+        }
+
+        let selected = web.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == %@", label))
+            .allElementsBoundByIndex
+            .first(where: { [.popUpButton, .button, .textField, .other].contains($0.elementType) })
+        XCTAssertEqual(selected?.value as? String, value,
+                       "The exact \(label) control must report the chosen value after selection")
+    }
+
+    private func billDateControl(_ name: String = "Contract end date (optional)") -> XCUIElement {
+        // WebKit exposes a separate static caption with the same accessible name.
+        let web = app.webViews.firstMatch
+        for type in [XCUIElement.ElementType.textField, .button, .datePicker, .other] {
+            let control = web.descendants(matching: type).matching(NSPredicate(format: "label == %@", name)).firstMatch
+            if control.exists { return control }
+        }
+        XCTFail("Missing editable contract date control")
+        return web.descendants(matching: .datePicker).matching(identifier: name).firstMatch
+    }
+
+    private func normalizedReviewDate(_ element: XCUIElement) -> String? {
+        guard let raw = element.value as? String else { return nil }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        for format in ["yyyy-MM-dd", "yyyy-MM-dd'T'HH:mm:ssXXXXX"] {
+            formatter.dateFormat = format
+            if let date = formatter.date(from: trimmed) {
+                formatter.dateFormat = "yyyy-MM-dd"
+                return formatter.string(from: date)
+            }
+        }
+        formatter.locale = Locale.current
+        for style in [DateFormatter.Style.short, .medium, .long, .full] {
+            formatter.dateStyle = style
+            formatter.timeStyle = .none
+            if let date = formatter.date(from: trimmed) {
+                let calendar = Calendar(identifier: .gregorian)
+                let parts = calendar.dateComponents(in: TimeZone(secondsFromGMT: 0)!, from: date)
+                if let year = parts.year, let month = parts.month, let day = parts.day {
+                    return String(format: "%04d-%02d-%02d", year, month, day)
+                }
+            }
+        }
+        return nil
+    }
+
+    private func replaceReviewAmount(_ field: XCUIElement, with value: String) {
+        reveal(field)
+        field.tap()
+        prepareKeyboard(for: field)
+
+        // iPadOS exposes Select All in the native edit menu; iPhone often
+        // accepts Command-A directly. Use the observed menu when present.
+        field.press(forDuration: 1)
+        let selectAll = app.menuItems.matching(
+            NSPredicate(format: "label ==[c] %@", "Select All")
+        ).firstMatch
+        let usedNativeMenu = selectAll.waitForExistence(timeout: 3)
+        if usedNativeMenu {
+            selectAll.tap()
+        } else {
+            field.typeKey("a", modifierFlags: .command)
+        }
+        field.typeText(value)
+
+        let changed = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in (field.value as? String) == value }, object: field)
+        XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 10), .completed,
+                       "The observed native edit action must replace the whole synthetic amount")
+        print("HOMEADMIN_SYNTHETIC_AMOUNT_EDIT: value=\(String(describing: field.value)) keyboard=\(app.keyboards.firstMatch.exists) nativeSelectAll=\(usedNativeMenu)")
+        closeKeyboard()
+        XCTAssertEqual(field.value as? String, value)
+    }
+
+    private func logSyntheticDateControl() -> XCUIElement {
+        let active = billDateControl()
+        let matching = active.exists && active.label.localizedCaseInsensitiveContains("Contract end date")
+        print("HOMEADMIN_SYNTHETIC_DATE_CONTROL: matching=\(matching) role=\(active.elementType) label=\(active.label) value=\(String(describing: active.value))")
+        return active
+    }
+
+    private func syntheticBillPhoto(at index: Int = 0) -> XCUIElement {
+        // Photos exposes the capture date in each thumbnail's accessibility label.
+        let year = index == 0 ? "1991" : "1992"
+        // Scope the lookup to the Photos gallery observed in picker diagnostics,
+        // rather than evaluating an app-wide image snapshot.
+        let gallery = app.otherElements.matching(identifier: "PXZoomablePhotosLayout-Group").firstMatch
+        let matches = gallery.descendants(matching: .image)
+            .matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "PXGGridLayout-Info", year))
+        let photo = matches.firstMatch
         // A newly migrated simulator can show only PHPicker's Loading view.
         // Require a ready grid before cancellation or selecting the fixture.
         var ready = photo.waitForExistence(timeout: 60)
@@ -977,19 +1115,23 @@ final class LifeAdminUITests: XCTestCase {
                 add(stalled)
                 app.buttons["Cancel"].firstMatch.tap()
                 XCTAssertTrue(app.staticTexts["Photo selection cancelled. Your bill details are unchanged."].waitForExistence(timeout: 10))
-                tapSettledControl(app.buttons["Choose bill photo"])
+                tapSettledControl(app.buttons[index == 0 ? "Choose bill photo" : "Choose another page"])
                 ready = photo.waitForExistence(timeout: 60)
             }
         }
         XCTAssertTrue(ready,
                       "System photo picker should contain the synthetic bill thumbnail")
+        XCTAssertEqual(matches.count, 1, "Each bill fixture must identify exactly one thumbnail in the Photos grid")
+        XCTAssertTrue(photo.label.contains(year),
+                      "Selected thumbnail must match the unique synthetic fixture year")
         XCTAssertTrue(app.frame.contains(photo.frame),
                       "Synthetic bill thumbnail must be visible in the picker")
+        print("HOMEADMIN_SYNTHETIC_PICKER_FIXTURE: index=\(index) fixtureYear=\(year) role=\(photo.elementType.rawValue)")
         return photo
     }
 
-    private func selectSyntheticBillPhoto() {
-        let photo = syntheticBillPhoto()
+    private func selectSyntheticBillPhoto(at index: Int = 0) {
+        let photo = syntheticBillPhoto(at: index)
         // PHPicker exposes the thumbnail as an image but marks it non-hittable
         // inside its private-access gallery wrapper on iPadOS. Tap its observed
         // visible center and retain the downstream OCR/review assertions.
@@ -1005,32 +1147,90 @@ final class LifeAdminUITests: XCTestCase {
         }
         reveal(choose)
         choose.tap()
-        let cancelPicker = app.buttons["Cancel"].firstMatch
-        XCTAssertTrue(cancelPicker.waitForExistence(timeout: 15))
-        _ = syntheticBillPhoto()
-        cancelPicker.tap()
-        XCTAssertTrue(app.staticTexts["Photo selection cancelled. Your bill details are unchanged."].waitForExistence(timeout: 10))
-        reveal(choose)
-        choose.tap()
-        selectSyntheticBillPhoto()
+        selectSyntheticBillPhoto(at: 0)
         let review = app.staticTexts["Check the bill details"]
         XCTAssertTrue(review.waitForExistence(timeout: 60), "Vision must return to bill review")
-        XCTAssertEqual(app.textFields["Provider"].value as? String, "Sky")
-        XCTAssertEqual(app.textFields["Monthly amount (GBP)"].value as? String, "89.00")
+        let provider = app.textFields["Provider"]
+        let amount = app.textFields["Monthly amount (GBP)"]
+        let oneOffFee = app.textFields["Separate one-off fee (GBP, optional)"]
+        XCTAssertEqual(provider.value as? String, "Sky")
+        XCTAssertEqual(amount.value as? String, "89.00")
+        let dateBeforeSecondPage = billDateControl()
+        let emptyDate = dateBeforeSecondPage.value as? String
+        XCTAssertTrue(emptyDate == nil || emptyDate == "" || emptyDate == "Contract end date (optional)", "Page one must leave the optional contract date blank")
+        XCTAssertEqual(oneOffFee.value as? String, "")
+
+        // Verify a real native edit replaces £89 with £85 regardless of caret position.
+        replaceReviewAmount(amount, with: "85.00")
+        let nextPage = app.buttons["Choose another page"]
+        reveal(nextPage)
+        nextPage.tap()
+        let pickerCancels = app.buttons.matching(NSPredicate(format: "label ==[c] %@", "Cancel"))
+        let cancelPicker = pickerCancels.firstMatch
+        XCTAssertTrue(cancelPicker.waitForExistence(timeout: 15))
+        _ = syntheticBillPhoto(at: 1)
+        cancelPicker.tap()
+        XCTAssertTrue(app.staticTexts["Photo selection cancelled. Your bill details are unchanged."].waitForExistence(timeout: 10), "Cancelling the second-page picker must preserve the current review")
+        let gallery = app.otherElements.matching(identifier: "PXZoomablePhotosLayout-Group").firstMatch
+        XCTAssertFalse(gallery.exists, "The cancellation message must appear only after the system photo gallery closes")
+        XCTAssertTrue(nextPage.isEnabled, "The next-page control must be available after dismissal")
+        XCTAssertEqual(amount.value as? String, "85.00", "Cancelling the second picker must preserve the corrected amount")
+        XCTAssertEqual(billDateControl().value as? String, emptyDate, "Cancelling the second picker must preserve the original empty date")
+        XCTAssertEqual(oneOffFee.value as? String, "")
+
+        reveal(nextPage)
+        nextPage.tap()
+        let firstReadStarted = Date()
+        selectSyntheticBillPhoto(at: 1)
+        let firstPageReadStatus = app.staticTexts["Page read. Check the details below. Existing values were kept."]
+        let firstPageReadReady = firstPageReadStatus.waitForExistence(timeout: 75)
+        print("HOMEADMIN_SYNTHETIC_PAGE_2_STAGE: elapsed=\(Int(Date().timeIntervalSince(firstReadStarted)))s ready=\(firstPageReadReady)")
+        XCTAssertTrue(firstPageReadReady, "Second distinct synthetic page should return to review")
+        XCTAssertEqual(provider.value as? String, "Sky")
+        XCTAssertEqual(amount.value as? String, "85.00", "Second-page OCR must not overwrite a corrected monthly amount")
+        XCTAssertEqual(normalizedReviewDate(logSyntheticDateControl()), "2027-03-31", "Second distinct page must add the missing contract date regardless of display locale")
+        XCTAssertEqual(oneOffFee.value as? String, "15.00", "Second distinct page must add the missing one-off fee")
+
         let apply = app.buttons["Apply reviewed details to bill form"]
         XCTAssertFalse(apply.isEnabled, "Review requires explicit confirmation")
         let cancelReview = app.buttons["Cancel and enter manually"]
         reveal(cancelReview)
         cancelReview.tap()
         XCTAssertTrue(app.staticTexts["Review cancelled. Your bill form is unchanged."].waitForExistence(timeout: 10))
+
+        // Keep the completed-review cancellation path, then repeat the two
+        // synthetic pages and explicitly apply the merged values to the
+        // unsaved form. The second read must reset consent again.
         reveal(choose)
         choose.tap()
-        selectSyntheticBillPhoto()
+        selectSyntheticBillPhoto(at: 0)
         XCTAssertTrue(review.waitForExistence(timeout: 60))
+        let retryProvider = app.textFields["Provider"]
+        let retryAmount = app.textFields["Monthly amount (GBP)"]
+        let retryFee = app.textFields["Separate one-off fee (GBP, optional)"]
+        XCTAssertEqual(retryProvider.value as? String, "Sky")
+        XCTAssertEqual(retryAmount.value as? String, "89.00")
+        let retryDateBeforeMerge = billDateControl().value as? String
+        XCTAssertTrue(retryDateBeforeMerge == nil || retryDateBeforeMerge == "" || retryDateBeforeMerge == "Contract end date (optional)")
+        XCTAssertEqual(retryFee.value as? String, "")
         XCTAssertFalse(apply.isEnabled, "Reopened review still requires explicit confirmation")
+        replaceReviewAmount(retryAmount, with: "85.00")
+
+        let retryNextPage = app.buttons["Choose another page"]
+        reveal(retryNextPage)
+        retryNextPage.tap()
+        let applyReadStarted = Date()
+        selectSyntheticBillPhoto(at: 1)
+        let applyPageReadReady = firstPageReadStatus.waitForExistence(timeout: 75)
+        print("HOMEADMIN_SYNTHETIC_PAGE_2_APPLY_STAGE: elapsed=\(Int(Date().timeIntervalSince(applyReadStarted)))s ready=\(applyPageReadReady)")
+        XCTAssertTrue(applyPageReadReady, "The second synthetic page must finish before merged review can apply")
+        XCTAssertEqual(retryProvider.value as? String, "Sky")
+        XCTAssertEqual(retryAmount.value as? String, "85.00", "The corrected monthly amount must survive the final merge")
+        XCTAssertEqual(normalizedReviewDate(logSyntheticDateControl()), "2027-03-31", "The final merged review must contain the exact contract date")
+        XCTAssertEqual(retryFee.value as? String, "15.00", "The final merged review must contain the second-page fee")
+        XCTAssertFalse(apply.isEnabled, "Adding a second page must reset review consent")
+
         let confirmationLabel = "I checked these values against my bill. This is a monthly bill in GBP."
-        // Tap the visible HTML label, as a customer would, without requiring
-        // WebKit to map its checkbox to XCTest's platform-specific CheckBox type.
         let confirmed = app.staticTexts[confirmationLabel]
         if !confirmed.waitForExistence(timeout: 10) {
             let matches = app.descendants(matching: .any)
@@ -1040,9 +1240,42 @@ final class LifeAdminUITests: XCTestCase {
         reveal(confirmed)
         confirmed.tap()
         reveal(apply)
-        XCTAssertTrue(apply.isEnabled)
+        XCTAssertTrue(apply.isEnabled, "Explicit consent must enable applying the merged review")
         apply.tap()
         XCTAssertTrue(app.staticTexts["Reviewed values applied to your unsaved bill. Choose the bill type, check the form and save when ready."].waitForExistence(timeout: 10))
+
+        // The reviewed draft starts untyped. Classify Sky as broadband only
+        // after applying, then verify the first classification kept approved fields.
+        chooseBillSelectValue(label: "Bill category", value: "Phone, internet and TV")
+        chooseBillSelectValue(label: "Which bill is it?", value: "Broadband / internet")
+        chooseBillSelectValue(label: "What would you like help with?", value: "Get a better deal / reduce cost")
+
+        let formProvider = app.textFields.matching(
+            NSPredicate(format: "label CONTAINS[c] %@", "Provider or organisation")
+        ).firstMatch
+        let formAmount = app.textFields.matching(NSPredicate(format: "label == %@", "Bill amount")).firstMatch
+        XCTAssertTrue(formProvider.waitForExistence(timeout: 10), "Provider must survive initial bill classification")
+        XCTAssertTrue(formAmount.waitForExistence(timeout: 10), "Monthly amount must survive initial bill classification")
+        XCTAssertEqual(formProvider.value as? String, "Sky")
+        XCTAssertEqual(formAmount.value as? String, "85.00")
+
+        let web = app.webViews.firstMatch
+        let fees = web.textFields.matching(NSPredicate(format: "identifier == %@ OR label BEGINSWITH[c] %@", "one_off_fee", "Separate one-off fee"))
+        let formFee = fees.firstMatch
+        XCTAssertTrue(formFee.waitForExistence(timeout: 10), "Second-page fee must reach the unsaved bill form")
+        XCTAssertEqual(fees.count, 1)
+        XCTAssertEqual(formFee.value as? String, "15.00")
+
+        let dateSection = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS[c] %@", "Contract dates and diary")).firstMatch
+        XCTAssertTrue(dateSection.waitForExistence(timeout: 10), "The unsaved form must expose the contract date section")
+        reveal(dateSection)
+        dateSection.tap()
+        let formDate = billDateControl("Contract expiry")
+        XCTAssertTrue(formDate.waitForExistence(timeout: 10), "Merged date must survive initial bill classification")
+        XCTAssertEqual(normalizedReviewDate(formDate), "2027-03-31")
+
+        print("HOMEADMIN_DISTINCT_SYNTHETIC_BILL_PAGES_APPLIED_TO_UNSAVED_DRAFT_PASS")
         // Do not save the synthetic photo form. Host-side checks compare the existing database.
     }
 
@@ -1302,6 +1535,12 @@ final class LifeAdminUITests: XCTestCase {
         }
         try audit("support and privacy footer")
         XCTAssertTrue(findings.isEmpty, "Apple accessibility audit found \(findings.count) issue(s); see the complete findings attachment.")
+    }
+
+    @MainActor
+    func testDistinctSyntheticBillPagesApplyToUnsavedDraft() throws {
+        app.launch()
+        assertWorkspaceReady()
         exerciseBillPhotoReviewAndCancellation()
     }
 

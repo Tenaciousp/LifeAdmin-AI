@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
 import {createRequire} from 'node:module';
-import {mapBillText,confirmBillReview,intakeDate} from './bill-intake.mjs';
+import {mapBillText,confirmBillReview,intakeDate,mergeBillPage,preserveReviewedFieldsOnInitialClassification} from './bill-intake.mjs';
 import {openLocalStore} from './storage.mjs';
 import {IDBFactory} from 'fake-indexeddb';
 const require=createRequire(import.meta.url);
@@ -45,7 +45,7 @@ test('review component edits reset consent, explicit confirmation applies only s
  vm.runInNewContext(compiled,{exports,document:{getElementById:id=>id==='bill-photo-review-heading'?heading:null},require:name=>name==='react'?{
   useState:initial=>{const i=index++;if(!(i in states))states[i]=initial;return [states[i],value=>{states[i]=value;}];},
   useEffect:effect=>{if(!mounted)effects.push(effect);}
- }:name.includes('bill-intake')?{confirmBillReview}:require(name)});
+ }:name.includes('BillPhotoIntake')?{default:()=>null}:name.includes('bill-intake')?{confirmBillReview,mergeBillPage}:require(name)});
  const render=()=>{index=0;const tree=exports.default({candidates:fields,onApply:v=>applied.push(v),onCancel:()=>cancelled++});const nodes=[];const visit=n=>{if(Array.isArray(n))n.forEach(visit);else if(n?.props){nodes.push(n);visit(n.props.children);}};visit(tree);effects.splice(0).forEach(effect=>effect());mounted=true;return nodes;};
  let nodes=render();assert.deepEqual(focusEvents,['focus','start']);nodes.find(n=>n.type==='form').props.onSubmit({preventDefault(){}});assert.equal(applied.length,0);
  nodes=render();nodes.find(n=>n.type==='input'&&n.props.type==='checkbox').props.onChange({target:{checked:true}});
@@ -114,4 +114,140 @@ test('photo chooser presents review only after recognition, locks other bill act
  assert.equal(render().find(n=>n.type==='button').props.disabled,true);
  await new Promise(resolve=>setImmediate(resolve));
  assert.deepEqual(reviews,[fields]);assert.equal(calls,2);assert.equal(locks.at(-1),false);
+});
+
+
+test('distinct synthetic pages add a missing field while preserving corrected values and deliberate clears',()=>{
+ const first={provider:'Fictional Energy',amount:'89.00',contract_end_date:'',one_off_fee:'20.00'};
+ const corrected={...first,amount:'88.00',one_off_fee:''};
+ const page2={provider:'Fictional Energy',amount:'89.00',contract_end_date:'2027-05-05',one_off_fee:'25.00'};
+ const merged=mergeBillPage(corrected,page2,new Set(['amount','one_off_fee']),first);
+ assert.equal(merged.conflict,'');
+ assert.deepEqual(merged.fields,{...corrected,contract_end_date:'2027-05-05'});
+});
+test('cropped date and fee require a same-bill decision and preserve edited values',()=>{
+ const identity={provider:'Sky',amount:'89.00',contract_end_date:'',one_off_fee:''};
+ const previous={...identity,amount:'85.00'};
+ const page={provider:'',amount:'',contract_end_date:'2027-03-31',one_off_fee:'15.00'};
+ const edited=new Set(['amount']);
+ const pending=mergeBillPage(previous,page,edited,identity);
+ assert.equal(pending.needsSameBillConfirmation,true);
+ assert.equal(pending.fields,previous);
+ assert.equal(pending.identity,identity);
+ const accepted=mergeBillPage(previous,page,edited,identity,true);
+ assert.deepEqual(accepted.fields,{...previous,contract_end_date:'2027-03-31',one_off_fee:'15.00'});
+ assert.deepEqual(accepted.identity,identity);
+ const clearedFee=mergeBillPage(previous,page,new Set(['amount','one_off_fee']),identity,true);
+ assert.equal(clearedFee.fields.one_off_fee,'');
+ for(const conflicting of [{...page,provider:'Other Broadband'},{...page,amount:'90.00'}]){
+  const rejected=mergeBillPage(previous,conflicting,edited,identity,true);
+  assert.ok(rejected.conflict);
+  assert.equal(rejected.fields,previous);
+ }
+});
+test('different-provider or conflicting-amount pages never contribute dates or fees',()=>{
+ const original={provider:'Sky',amount:'89.00',contract_end_date:'',one_off_fee:''};
+ for(const page of [
+  {provider:'Other Fictional Provider',amount:'89.00',contract_end_date:'2027-05-05',one_off_fee:'40.00'},
+  {provider:'Sky',amount:'42.00',contract_end_date:'2027-05-05',one_off_fee:'40.00'}
+ ]) {
+  const result=mergeBillPage(original,page,new Set());
+  assert.ok(result.conflict);
+  assert.equal(result.fields,original);
+  assert.equal(result.fields.contract_end_date,'');
+  assert.equal(result.fields.one_off_fee,'');
+ }
+});
+function setupAdditionalPageReview(){
+ const source=fs.readFileSync(new URL('../../BillPhotoReview.tsx',import.meta.url),'utf8');
+ const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText;
+ const exports={},states=[];let index=0,applied=[];
+ vm.runInNewContext(compiled,{exports,document:{getElementById:()=>null},require:name=>name==='react'?{
+  useState:initial=>{const i=index++;if(!(i in states))states[i]=initial;return [states[i],value=>{states[i]=typeof value==='function'?value(states[i]):value;}];},
+  useEffect:()=>{}
+ }:name.includes('BillPhotoIntake')?{default:()=>null}:name.includes('bill-intake')?{confirmBillReview,mergeBillPage}:require(name)});
+ const candidates={provider:'Fictional Energy',amount:'89.00',contract_end_date:'',one_off_fee:''};
+ const render=()=>{index=0;const tree=exports.default({candidates,onApply:value=>applied.push(value),onCancel(){},onBusy(){}});const nodes=[];const visit=n=>{if(Array.isArray(n))n.forEach(visit);else if(n?.props){nodes.push(n);visit(n.props.children);}};visit(tree);return nodes;};
+ return {render,applied};
+}
+
+test('additional-page review resets consent and blocks apply while reading',()=>{
+ const {render,applied}=setupAdditionalPageReview();
+ let nodes=render();
+ nodes.find(n=>n.type==='input'&&n.props.type==='checkbox').props.onChange({target:{checked:true}});
+ nodes=render();assert.equal(nodes.find(n=>n.type==='input'&&n.props.type==='checkbox').props.checked,true);
+ const intakeProps=nodes.find(n=>n.props.additional).props;
+ intakeProps.onBusy(true);nodes=render();
+ assert.equal(nodes.find(n=>n.type==='button'&&String(n.props.children).includes('Apply')).props.disabled,true);
+ assert.ok(nodes.filter(n=>n.type==='input'&&n.props.type==='text').every(n=>n.props.disabled));
+ nodes.find(n=>n.type==='form').props.onSubmit({preventDefault(){}});
+ assert.equal(applied.length,0);
+ intakeProps.onBusy(false);
+ intakeProps.onReview({provider:'Fictional Energy',amount:'89.00',contract_end_date:'2027-05-05',one_off_fee:''});
+ nodes=render();
+ assert.equal(nodes.find(n=>n.type==='input'&&n.props.type==='checkbox').props.checked,false);
+ assert.equal(nodes.find(n=>n.type==='input'&&n.props.type==='date').props.value,'2027-05-05');
+});
+
+test('cropped page discard and acceptance each preserve edits and require fresh final consent',()=>{
+ const {render,applied}=setupAdditionalPageReview();
+ const find=(predicate)=>render().find(predicate).props;
+ const intake=()=>find(n=>n.props.additional);
+ const button=text=>find(n=>n.type==='button'&&n.props.children===text);
+ const input=type=>find(n=>n.type==='input'&&n.props.type===type);
+ const cropped={provider:'',amount:'',contract_end_date:'2027-03-31',one_off_fee:'15.00'};
+ find(n=>n.type==='input'&&n.props.value==='89.00').onChange({target:{value:'85.00'}});
+ for(const action of ['Discard this page and edit manually','Yes, add to this bill']){
+  input('checkbox').onChange({target:{checked:true}});
+  const picker=intake();
+  picker.onBusy(true);
+  assert.equal(picker.onReview(cropped),false);
+  picker.onBusy(false);
+  assert.equal(input('date').value,'');
+  assert.equal(input('checkbox').disabled,true);
+  assert.equal(button('Apply reviewed details to bill form').disabled,true);
+  find(n=>n.type==='form').onSubmit({preventDefault(){}});
+  assert.equal(applied.length,0);
+  button(action).onClick();
+  assert.equal(input('checkbox').checked,false);
+  if(action.startsWith('Discard'))assert.equal(input('date').value,'');
+ }
+ assert.equal(input('date').value,'2027-03-31');
+ assert.equal(button('Apply reviewed details to bill form').disabled,true);
+ input('checkbox').onChange({target:{checked:true}});
+ find(n=>n.type==='form').onSubmit({preventDefault(){}});
+ assert.equal(applied.length,1);
+ assert.equal(applied[0].amount,'85.00');
+ assert.equal(applied[0].one_off_fee,'15.00');
+});
+
+test('cleared identity fields reject incompatible pages and preserve candidate values',()=>{
+ const identity={provider:'Sky',amount:'89.00',contract_end_date:'',one_off_fee:''};
+ for(const [key,previous,page] of [
+ ['provider',{...identity,provider:''},{provider:'Virgin Media',amount:'89.00',contract_end_date:'2027-03-31',one_off_fee:'15.00'}],
+ ['amount',{...identity,amount:''},{provider:'Sky',amount:'99.00',contract_end_date:'2027-03-31',one_off_fee:'15.00'}]
+ ]) {
+  const result=mergeBillPage(previous,page,new Set([key]),identity);
+  assert.ok(result.conflict);assert.deepEqual(result.fields,previous);
+  assert.equal(result.fields.contract_end_date,'');assert.equal(result.fields.one_off_fee,'');
+ }
+});
+test('identity learned on a later page survives correction for a third same-bill page',()=>{
+ const first=mergeBillPage({provider:'',amount:'',contract_end_date:'2027-03-31',one_off_fee:''},{provider:'',amount:'',contract_end_date:'2027-03-31',one_off_fee:''});
+ const second=mergeBillPage(first.fields,{provider:'Sky',amount:'89.00',contract_end_date:'',one_off_fee:''},new Set(),first.identity);
+ const third=mergeBillPage({...second.fields,amount:'85.00'},{provider:'Sky',amount:'89.00',contract_end_date:'',one_off_fee:'15.00'},new Set(['amount']),second.identity);
+ assert.equal(third.conflict,'');assert.equal(third.fields.amount,'85.00');assert.equal(third.fields.one_off_fee,'15.00');
+});
+
+
+test('first classification preserves only fields from a confirmed untyped photo review',()=>{
+ const typeDefaults={bill_group_id:'phone_internet_tv',bill_type_id:'broadband',bill_type:'Broadband / internet',service_type:'Broadband / internet',provider:'',amount:'',contract_expiry:'',one_off_fee:'',tariff:'new-type-default'};
+ const reviewed={provider:'Sky',amount:'85.00',contract_expiry:'2027-03-31',one_off_fee:'15.00',currency:'GBP',billing_frequency:'Monthly',account_reference:'PRIVATE'};
+ const result=preserveReviewedFieldsOnInitialClassification(typeDefaults,reviewed);
+ assert.deepEqual(result,{...typeDefaults,provider:'Sky',amount:'85.00',contract_expiry:'2027-03-31',one_off_fee:'15.00',currency:'GBP',billing_frequency:'Monthly'});
+ assert.equal(result.account_reference,undefined);
+});
+test('drafts without confirmed untyped photo provenance keep fresh type defaults',()=>{
+ const typeDefaults={bill_group_id:'phone_internet_tv',bill_type_id:'broadband',service_type:'Broadband / internet',provider:'',amount:'',one_off_fee:''};
+ assert.deepEqual(preserveReviewedFieldsOnInitialClassification(typeDefaults,null),typeDefaults);
 });

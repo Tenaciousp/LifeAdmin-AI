@@ -39,6 +39,30 @@ def sim(*args, timeout=60):
 
 
 
+
+def print_safe_synthetic_markers(log_path):
+    allowed = (
+        "HOMEADMIN_SYNTHETIC_AMOUNT_EDIT:",
+        "HOMEADMIN_SYNTHETIC_PAGE_2_STAGE:",
+        "HOMEADMIN_SYNTHETIC_PAGE_2_APPLY_STAGE:",
+        "HOMEADMIN_SYNTHETIC_DATE_CONTROL:",
+        "HOMEADMIN_SYNTHETIC_PICKER_FIXTURE:",
+        "HOMEADMIN_SYNTHETIC_POST_CLASSIFICATION_FEE_CONTROL:",
+        "HOMEADMIN_CLASSIFICATION_CONTROL:",
+        "HOMEADMIN_DISTINCT_SYNTHETIC_BILL_PAGES_APPLIED_TO_UNSAVED_DRAFT_PASS",
+    )
+    try:
+        lines = log_path.read_text(errors="replace").splitlines()
+    except OSError:
+        return
+    for line in lines:
+        for marker in allowed:
+            position = line.find(marker)
+            if position >= 0:
+                print("XCTest synthetic evidence: " + line[position:position + 500], flush=True)
+                break
+
+
 def retryable_xctest_infrastructure_stall(output, method):
     # A 0-test summary can follow a real timeout after UI actions changed data.
     started = f"Test Case '-[LifeAdminUITests.LifeAdminUITests {method}]' started." in output
@@ -79,8 +103,10 @@ def run_ui_test(device, evidence, method, log_name, result_path, execution_allow
             try:
                 with attempt_log.open("w") as log:
                     subprocess.run(command, check=True, stdout=log, stderr=subprocess.STDOUT, timeout=process_timeout)
+                print_safe_synthetic_markers(attempt_log)
                 return
             except subprocess.CalledProcessError:
+                print_safe_synthetic_markers(attempt_log)
                 output = attempt_log.read_text(errors="replace")
                 if not retryable_xctest_infrastructure_stall(output, method) or attempt == 2:
                     raise
@@ -107,22 +133,24 @@ def boot_simulator(device):
         restart_simulator(device)
 
 
+def prepare_bill_photos(device, photo_fixtures):
+    # The picker test identifies each dated page independently of import order.
+    for photo_fixture in photo_fixtures:
+        for attempt in range(2):
+            try:
+                sim("addmedia", device, str(photo_fixture))
+                break
+            except subprocess.TimeoutExpired:
+                if attempt == 1:
+                    raise
+                print("Photos preparation timed out; restarting the disposable simulator once.", flush=True)
+                restart_simulator(device)
+        # Non-timeout errors and later recognition/data assertions remain fatal.
+
+
 def prepare_bill_photo(device, photo_fixture):
-    # Import directly. Launching the separate Photos app can stall twice on a
-    # migrated simulator before the fixture is even imported. PHPicker and Vision
-    # readiness are still required by the native customer-journey assertions.
-    # Allow one media-import timeout recovery before customer UI tests.
-    # Restart the same disposable device without erasing its seeded records.
-    for attempt in range(2):
-        try:
-            sim("addmedia", device, str(photo_fixture))
-            break
-        except subprocess.TimeoutExpired:
-            if attempt == 1:
-                raise
-            print("Photos preparation timed out; restarting the disposable simulator once.", flush=True)
-            restart_simulator(device)
-    # Non-timeout errors and all later recognition/data assertions remain fatal.
+    # Preserve the single-fixture helper contract used by simulator selector tests.
+    prepare_bill_photos(device, [Path(photo_fixture)])
 
 
 def create_invalid_backups(export_path):
@@ -382,12 +410,18 @@ def main():
         if args.ui_tests:
             with capture_network("preflight"):
                 fixture = prepare_accessibility_fixture(device, bundle, evidence, fixture_text)
-                photo_fixture = Path(os.environ["RUNNER_TEMP"]) / "homeadmin-synthetic-bill.png"
-                if not photo_fixture.is_file():
-                    raise RuntimeError("Synthetic bill photo fixture is missing")
-                prepare_bill_photo(device, photo_fixture)
+                fixture_folder = Path(os.environ["RUNNER_TEMP"])
+                page_two_fixture = fixture_folder / "homeadmin-synthetic-bill-page-2.jpg"
+                page_one_fixture = fixture_folder / "homeadmin-synthetic-bill-page-1.jpg"
+                photo_fixtures = [page_two_fixture, page_one_fixture]
+                for photo_fixture in photo_fixtures:
+                    if not photo_fixture.is_file():
+                        raise RuntimeError(f"Synthetic bill photo fixture is missing: {photo_fixture.name}")
+                prepare_bill_photos(device, photo_fixtures)
                 run_ui_test(device, evidence, "testAppleAccessibilityAuditOnBillsAndPlan",
                             "accessibility-ui-tests.log", str(evidence / "accessibility.xcresult"))
+                run_ui_test(device, evidence, "testDistinctSyntheticBillPagesApplyToUnsavedDraft",
+                            "distinct-bill-pages-ui-tests.log", str(evidence / "distinct-bill-pages.xcresult"))
                 accessibility = verify_device_records(device, bundle, fixture)
                 accessibility["sampled_screen_accessibility_audits_passed"] = True
                 accessibility["scope"] = f"Synthetic seeded fixture on disposable {args.device_family} simulator; manual assistive-technology acceptance outstanding"
@@ -396,8 +430,12 @@ def main():
                 (evidence / "bill-photo.json").write_text(json.dumps({
                     "photo_picker_cancelled_without_changes": True,
                     "vision_fields_reviewed_and_applied_to_unsaved_form": True,
+                    "second_picker_cancelled_without_losing_review": True,
+                    "distinct_synthetic_pages_added_missing_date_and_fee": True,
+                    "corrected_monthly_amount_preserved": True,
+                    "reviewed_values_applied_to_unsaved_form": True,
                     "saved_records_unchanged": True,
-                    "scope": "Synthetic image in disposable simulator; physical camera acceptance outstanding",
+                    "scope": "Two distinct synthetic images in disposable simulator; physical camera and Photos acceptance outstanding",
                 }, indent=2) + "\n")
                 # Reset after the audit; the backup journey must still start empty.
                 sim("uninstall", device, bundle, timeout=120)
@@ -549,7 +587,7 @@ def main():
             }, indent=2) + "\n")
             print("Apple simulator launch and relaunch completed; review screenshots.")
     except Exception:
-        for filename in ("ui-tests.log", "interrupted-picker-ui-tests.log", "invalid-backup-ui-tests.log",
+        for filename in ("ui-tests.log", "interrupted-picker-ui-tests.log", "distinct-bill-pages-ui-tests.log", "invalid-backup-ui-tests.log",
                          "rejected-write-ui-tests.log", "write-recovery-ui-tests.log",
                          "unsupported-storage-ui-tests.log", "storage-version-recovery-ui-tests.log",
                          "rotation-ui-tests.log", "clipboard-ui-tests.log", "accessibility-ui-tests.log",

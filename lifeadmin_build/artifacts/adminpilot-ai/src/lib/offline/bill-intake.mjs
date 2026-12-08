@@ -43,6 +43,29 @@ export function confirmBillReview(fields, confirmed) {
   return {...safe, currency:'GBP', billing_frequency:'Monthly'};
 }
 
+// Merge a later page only when it belongs to the same bill. Touched fields, including deliberate clears, stay untouched.
+export function mergeBillPage(previous, page, edited = new Set(), identity = previous, sameBillConfirmed = false) {
+  const normalize = value => typeof value === 'string' ? value.trim().toLocaleLowerCase('en-GB') : '';
+  const knownProvider = normalize(identity?.provider), newProvider = normalize(page?.provider);
+  if (knownProvider && newProvider && knownProvider !== newProvider)
+    return {fields:previous, identity, conflict:'This page shows a different provider. Start a separate bill instead of combining its details.'};
+  const knownAmount = amount(identity?.amount), newAmount = amount(page?.amount);
+  if (knownAmount && newAmount && knownAmount !== newAmount)
+    return {fields:previous, identity, conflict:'This page shows a different monthly amount. Check it as a separate bill instead of combining details.'};
+  if (!newProvider && !newAmount && !sameBillConfirmed &&
+      ['contract_end_date','one_off_fee'].some(key => page?.[key] && !previous[key] && !edited.has(key))) {
+    return {fields:previous, identity, conflict:'', needsSameBillConfirmation:true};
+  }
+  const fields = {...previous};
+  for (const key of ['provider','amount','contract_end_date','one_off_fee']) {
+    if (!edited.has(key) && !fields[key] && page?.[key]) fields[key] = page[key];
+  }
+  const nextIdentity = {...identity};
+  if (!knownProvider && newProvider) nextIdentity.provider = page.provider;
+  if (!knownAmount && newAmount) nextIdentity.amount = page.amount;
+  return {fields, identity:nextIdentity, conflict:''};
+}
+
 // Apply only reviewed values to an unsaved form; preserve unrelated user-entered fields.
 export function applyReviewedBill(existing, fields, confirmed) {
   const safe = confirmBillReview(fields, confirmed);
@@ -62,4 +85,16 @@ export async function readBillPhoto(bridge, source) {
   if (result?.status !== 'recognized') throw new Error('The photo could not be read. Try a clear, well-lit photo or enter the bill manually.');
   const f = result.fields;
   return {status:'review', fields:{provider:provider(f?.provider),amount:amount(f?.amount),contract_end_date:intakeDate(f?.contract_end_date),one_off_fee:amount(f?.one_off_fee)}};
+}
+
+
+// Carry only fields explicitly reviewed from an untyped bill-photo draft into its first bill classification.
+// Defaults for the newly selected category/type remain authoritative for every other field.
+export function preserveReviewedFieldsOnInitialClassification(defaults, reviewedDraft) {
+  const next = {...defaults};
+  if (!reviewedDraft || typeof reviewedDraft !== 'object') return next;
+  for (const key of ['provider', 'amount', 'contract_expiry', 'one_off_fee', 'currency', 'billing_frequency']) {
+    if (typeof reviewedDraft[key] === 'string') next[key] = reviewedDraft[key];
+  }
+  return next;
 }
