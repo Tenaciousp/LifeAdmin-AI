@@ -47,7 +47,38 @@ final class LifeAdminUITests: XCTestCase {
         XCTAssertTrue(ready, "Workspace did not open after bounded startup retry", file: file, line: line)
     }
 
+    // HomeAdmin shows one screen at a time behind a bottom tab bar. Hidden
+    // screens leave the accessibility tree, so look for a control by opening
+    // each screen in turn rather than by scrolling one long page.
+    private let screens = ["Home", "Bills", "Plans", "Diary", "More"]
+
+    private func tabButton(_ name: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label == %@", name)).firstMatch
+    }
+
+    private func showScreen(_ name: String, file: StaticString = #filePath, line: UInt = #line) {
+        let tab = tabButton(name)
+        XCTAssertTrue(tab.waitForExistence(timeout: 10), "Tab \(name) is missing", file: file, line: line)
+        tab.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+    }
+
+    @discardableResult
+    private func showScreen(containing element: XCUIElement, timeout: TimeInterval = 2) -> Bool {
+        if element.exists { return true }
+        for name in screens where tabButton(name).exists {
+            showScreen(name)
+            if element.waitForExistence(timeout: timeout) { return true }
+        }
+        return false
+    }
+
+    /// For absence checks: true only if no screen shows the element.
+    private func existsOnAnyScreen(_ element: XCUIElement) -> Bool {
+        showScreen(containing: element, timeout: 1)
+    }
+
     private func reveal(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        if !element.exists { showScreen(containing: element) }
         // Drag through the page gutter. Starting on text or a card can select
         // content and open the edit menu instead of scrolling the WebView.
         for _ in 0..<14 {
@@ -62,6 +93,12 @@ final class LifeAdminUITests: XCTestCase {
                 // covers its lower portion. Never tap or scroll through that
                 // covered area when moving between text fields.
                 viewport.size.height = min(viewport.height, keyboard.frame.minY - viewport.minY)
+            }
+            let tabBar = tabButton("Home")
+            if tabBar.exists && tabBar.frame.minY > viewport.minY && tabBar.frame.minY < viewport.maxY {
+                // The fixed tab bar covers the bottom of the page: treat it as
+                // outside the usable viewport, like the software keyboard.
+                viewport.size.height = min(viewport.height, tabBar.frame.minY - 8 - viewport.minY)
             }
             if element.exists {
                 let frame = element.frame
@@ -125,6 +162,7 @@ final class LifeAdminUITests: XCTestCase {
         let restore = app.buttons["Restore backup"]
         let export = app.buttons["Export backup"]
         if restore.waitForExistence(timeout: 1) && export.exists { return }
+        showScreen(containing: app.buttons["Manage backups"])
 
         // A WebView tap can occasionally be swallowed while a long page is
         // settling after relaunch. Confirm the disclosure opened before
@@ -142,6 +180,7 @@ final class LifeAdminUITests: XCTestCase {
 
     private func revealBillAction(_ label: String) {
         let action = app.buttons[label]
+        showScreen(containing: action)
         if !action.exists {
             let manage = app.buttons["Manage bill"].firstMatch
             reveal(manage)
@@ -302,6 +341,7 @@ final class LifeAdminUITests: XCTestCase {
         named name: String, referenceText: String = "REF-7319", noteText: String = "Note7319",
         checkCurrentLayout: Bool = true
     ) {
+        showScreen("Home")
         let search = app.textFields.firstMatch
         reveal(search)
         search.tap()
@@ -422,8 +462,9 @@ final class LifeAdminUITests: XCTestCase {
         assertWorkspaceReady()
         let open = app.buttons["Open plan"]
         reveal(open)
-        XCTAssertTrue(app.otherElements["Your bills (1)"].exists)
-        XCTAssertTrue(app.otherElements["Saved plans (1)"].exists)
+        XCTAssertTrue(showScreen(containing: app.otherElements["Your bills (1)"]))
+        XCTAssertTrue(showScreen(containing: app.otherElements["Saved plans (1)"]))
+        reveal(open)
         open.tap()
         XCTAssertTrue(app.buttons["Copy plan"].waitForExistence(timeout: 5))
         openBackupControls()
@@ -483,8 +524,8 @@ final class LifeAdminUITests: XCTestCase {
         assertWorkspaceReady()
         let open = app.buttons["Open plan"]
         reveal(open)
-        XCTAssertTrue(app.staticTexts["CI sample subscription"].exists)
-        XCTAssertTrue(app.otherElements["Saved plans (1)"].exists)
+        XCTAssertTrue(showScreen(containing: app.staticTexts["CI sample subscription"]))
+        XCTAssertTrue(showScreen(containing: app.otherElements["Saved plans (1)"]))
 
         // Exercise native file-picker cancellation with acknowledged records.
         // No document is selected and no cloud account is needed.
@@ -504,9 +545,10 @@ final class LifeAdminUITests: XCTestCase {
         app.launch()
         assertWorkspaceReady()
         reveal(open)
-        XCTAssertTrue(app.staticTexts["CI sample subscription"].exists)
-        XCTAssertTrue(app.otherElements["Your bills (1)"].exists)
-        XCTAssertTrue(app.otherElements["Saved plans (1)"].exists)
+        XCTAssertTrue(showScreen(containing: app.staticTexts["CI sample subscription"]))
+        XCTAssertTrue(showScreen(containing: app.otherElements["Your bills (1)"]))
+        XCTAssertTrue(showScreen(containing: app.otherElements["Saved plans (1)"]))
+        reveal(open)
         open.tap()
         XCTAssertTrue(app.buttons["Copy plan"].waitForExistence(timeout: 5))
 
@@ -526,9 +568,9 @@ final class LifeAdminUITests: XCTestCase {
         assertWorkspaceReady()
         let open = app.buttons["Open plan"]
         reveal(open)
-        XCTAssertTrue(app.staticTexts["CI sample subscription"].exists)
-        XCTAssertTrue(app.otherElements["Your bills (1)"].exists)
-        XCTAssertTrue(app.otherElements["Saved plans (1)"].exists)
+        XCTAssertTrue(showScreen(containing: app.staticTexts["CI sample subscription"]))
+        XCTAssertTrue(showScreen(containing: app.otherElements["Your bills (1)"]))
+        XCTAssertTrue(showScreen(containing: app.otherElements["Saved plans (1)"]))
         let delete = app.buttons["Delete bill"]
         revealBillAction("Delete bill")
         delete.tap()
@@ -539,8 +581,8 @@ final class LifeAdminUITests: XCTestCase {
         assertWorkspaceReady()
         let empty = app.otherElements["Your bills (0)"]
         reveal(empty)
-        XCTAssertTrue(app.otherElements["Saved plans (0)"].exists)
-        XCTAssertFalse(app.buttons["Open plan"].exists)
+        XCTAssertTrue(showScreen(containing: app.otherElements["Saved plans (0)"]))
+        XCTAssertFalse(existsOnAnyScreen(app.buttons["Open plan"]))
 
         // Restore the exported document through the system picker.
         selectExportedBackup()
@@ -550,9 +592,10 @@ final class LifeAdminUITests: XCTestCase {
         app.launch()
         assertWorkspaceReady()
         reveal(open)
-        XCTAssertTrue(app.staticTexts["CI sample subscription"].exists)
-        XCTAssertTrue(app.otherElements["Your bills (1)"].exists)
-        XCTAssertTrue(app.otherElements["Saved plans (1)"].exists)
+        XCTAssertTrue(showScreen(containing: app.staticTexts["CI sample subscription"]))
+        XCTAssertTrue(showScreen(containing: app.otherElements["Your bills (1)"]))
+        XCTAssertTrue(showScreen(containing: app.otherElements["Saved plans (1)"]))
+        reveal(open)
         open.tap()
         XCTAssertTrue(app.buttons["Copy plan"].waitForExistence(timeout: 5))
     }
@@ -562,9 +605,9 @@ final class LifeAdminUITests: XCTestCase {
         assertWorkspaceReady()
         let open = app.buttons["Open plan"]
         reveal(open)
-        XCTAssertTrue(app.staticTexts["CI sample subscription"].exists)
-        XCTAssertTrue(app.otherElements["Your bills (1)"].exists)
-        XCTAssertTrue(app.otherElements["Saved plans (1)"].exists)
+        XCTAssertTrue(showScreen(containing: app.staticTexts["CI sample subscription"]))
+        XCTAssertTrue(showScreen(containing: app.otherElements["Your bills (1)"]))
+        XCTAssertTrue(showScreen(containing: app.otherElements["Saved plans (1)"]))
         // Records created after export must survive a declined replacement.
         addSubscription(named: "After backup")
         app.terminate()
@@ -585,10 +628,10 @@ final class LifeAdminUITests: XCTestCase {
         app.launch()
         assertWorkspaceReady()
         reveal(open)
-        XCTAssertTrue(app.otherElements["Your bills (2)"].exists)
-        XCTAssertTrue(app.otherElements["Saved plans (1)"].exists)
-        XCTAssertTrue(app.staticTexts["CI sample subscription"].exists)
-        XCTAssertTrue(app.staticTexts["After backup"].exists)
+        XCTAssertTrue(showScreen(containing: app.otherElements["Your bills (2)"]))
+        XCTAssertTrue(showScreen(containing: app.otherElements["Saved plans (1)"]))
+        XCTAssertTrue(showScreen(containing: app.staticTexts["CI sample subscription"]))
+        XCTAssertTrue(showScreen(containing: app.staticTexts["After backup"]))
 
         // Accepting the same backup must replace the later record.
         selectExportedBackup()
@@ -598,10 +641,11 @@ final class LifeAdminUITests: XCTestCase {
         app.launch()
         assertWorkspaceReady()
         reveal(open)
-        XCTAssertTrue(app.otherElements["Your bills (1)"].exists)
-        XCTAssertTrue(app.otherElements["Saved plans (1)"].exists)
-        XCTAssertTrue(app.staticTexts["CI sample subscription"].exists)
-        XCTAssertFalse(app.staticTexts["After backup"].exists)
+        XCTAssertTrue(showScreen(containing: app.otherElements["Your bills (1)"]))
+        XCTAssertTrue(showScreen(containing: app.otherElements["Saved plans (1)"]))
+        XCTAssertTrue(showScreen(containing: app.staticTexts["CI sample subscription"]))
+        XCTAssertFalse(existsOnAnyScreen(app.staticTexts["After backup"]))
+        reveal(open)
         open.tap()
         XCTAssertTrue(app.buttons["Copy plan"].waitForExistence(timeout: 5))
     }
@@ -631,9 +675,9 @@ final class LifeAdminUITests: XCTestCase {
             assertWorkspaceReady()
             let open = app.buttons["Open plan"]
             reveal(open)
-            XCTAssertTrue(app.otherElements["Your bills (1)"].exists, filename)
-            XCTAssertTrue(app.otherElements["Saved plans (1)"].exists, filename)
-            XCTAssertTrue(app.staticTexts["CI sample subscription"].exists, filename)
+            XCTAssertTrue(showScreen(containing: app.otherElements["Your bills (1)"]), filename)
+            XCTAssertTrue(showScreen(containing: app.otherElements["Saved plans (1)"]), filename)
+            XCTAssertTrue(showScreen(containing: app.staticTexts["CI sample subscription"]), filename)
         }
     }
 
@@ -654,9 +698,10 @@ final class LifeAdminUITests: XCTestCase {
             assertWorkspaceReady()
             let open = app.buttons["Open plan"]
             reveal(open)
-            XCTAssertTrue(app.otherElements["Your bills (1)"].exists)
-            XCTAssertTrue(app.otherElements["Saved plans (1)"].exists)
-            XCTAssertTrue(app.staticTexts["CI sample subscription"].exists)
+            XCTAssertTrue(showScreen(containing: app.otherElements["Your bills (1)"]))
+            XCTAssertTrue(showScreen(containing: app.otherElements["Saved plans (1)"]))
+            XCTAssertTrue(showScreen(containing: app.staticTexts["CI sample subscription"]))
+            reveal(open)
             open.tap()
             XCTAssertTrue(app.buttons["Copy plan"].waitForExistence(timeout: 5))
             app.terminate()
@@ -687,11 +732,12 @@ final class LifeAdminUITests: XCTestCase {
         app.launch()
         assertWorkspaceReady()
         revealBillAction("Mark done")
-        XCTAssertTrue(app.otherElements["Your bills (1)"].exists)
-        XCTAssertTrue(app.otherElements["Saved plans (1)"].exists)
-        XCTAssertTrue(app.staticTexts["CI sample subscription"].exists)
+        XCTAssertTrue(showScreen(containing: app.otherElements["Your bills (1)"]))
+        XCTAssertTrue(showScreen(containing: app.otherElements["Saved plans (1)"]))
+        XCTAssertTrue(showScreen(containing: app.staticTexts["CI sample subscription"]))
         XCTAssertFalse(app.buttons["Reopen"].exists)
         let open = app.buttons["Open plan"]
+        reveal(open)
         reveal(open)
         open.tap()
         XCTAssertTrue(app.buttons["Copy plan"].waitForExistence(timeout: 5))
@@ -713,9 +759,9 @@ final class LifeAdminUITests: XCTestCase {
         assertWorkspaceReady()
         let markDone = app.buttons["Mark done"]
         revealBillAction("Mark done")
-        XCTAssertTrue(app.otherElements["Your bills (1)"].exists)
-        XCTAssertTrue(app.otherElements["Saved plans (1)"].exists)
-        XCTAssertTrue(app.staticTexts["CI sample subscription"].exists)
+        XCTAssertTrue(showScreen(containing: app.otherElements["Your bills (1)"]))
+        XCTAssertTrue(showScreen(containing: app.otherElements["Saved plans (1)"]))
+        XCTAssertTrue(showScreen(containing: app.staticTexts["CI sample subscription"]))
         XCTAssertFalse(app.buttons["Reopen"].exists)
         markDone.tap()
         XCTAssertTrue(app.staticTexts["Bill status saved."].waitForExistence(timeout: 20))
@@ -738,9 +784,10 @@ final class LifeAdminUITests: XCTestCase {
         app.launch()
         assertWorkspaceReady()
         revealBillAction("Mark done")
-        XCTAssertTrue(app.otherElements["Your bills (1)"].exists)
-        XCTAssertTrue(app.otherElements["Saved plans (1)"].exists)
+        XCTAssertTrue(showScreen(containing: app.otherElements["Your bills (1)"]))
+        XCTAssertTrue(showScreen(containing: app.otherElements["Saved plans (1)"]))
         let open = app.buttons["Open plan"]
+        reveal(open)
         reveal(open)
         open.tap()
         XCTAssertTrue(app.buttons["Copy plan"].waitForExistence(timeout: 5))
@@ -772,9 +819,10 @@ final class LifeAdminUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Retry storage"].exists)
         let open = app.buttons["Open plan"]
         reveal(open)
-        XCTAssertTrue(app.otherElements["Your bills (1)"].exists)
-        XCTAssertTrue(app.otherElements["Saved plans (1)"].exists)
-        XCTAssertTrue(app.staticTexts["CI sample subscription"].exists)
+        XCTAssertTrue(showScreen(containing: app.otherElements["Your bills (1)"]))
+        XCTAssertTrue(showScreen(containing: app.otherElements["Saved plans (1)"]))
+        XCTAssertTrue(showScreen(containing: app.staticTexts["CI sample subscription"]))
+        reveal(open)
         open.tap()
         XCTAssertTrue(app.buttons["Copy plan"].waitForExistence(timeout: 5))
     }
@@ -784,6 +832,7 @@ final class LifeAdminUITests: XCTestCase {
         app.launch()
         assertWorkspaceReady()
         let open = app.buttons["Open plan"]
+        reveal(open)
         reveal(open)
         open.tap()
         XCTAssertTrue(app.buttons["Copy plan"].waitForExistence(timeout: 5))
@@ -822,9 +871,10 @@ final class LifeAdminUITests: XCTestCase {
         app.launch()
         assertWorkspaceReady()
         reveal(open)
-        XCTAssertTrue(app.otherElements["Your bills (1)"].exists)
-        XCTAssertTrue(app.otherElements["Saved plans (1)"].exists)
-        XCTAssertTrue(app.staticTexts["CI sample subscription"].exists)
+        XCTAssertTrue(showScreen(containing: app.otherElements["Your bills (1)"]))
+        XCTAssertTrue(showScreen(containing: app.otherElements["Saved plans (1)"]))
+        XCTAssertTrue(showScreen(containing: app.staticTexts["CI sample subscription"]))
+        reveal(open)
         open.tap()
         XCTAssertTrue(app.buttons["Copy plan"].waitForExistence(timeout: 5))
     }
@@ -833,6 +883,7 @@ final class LifeAdminUITests: XCTestCase {
         app.launch()
         assertWorkspaceReady()
         let open = app.buttons["Open plan"]
+        reveal(open)
         reveal(open)
         open.tap()
         let copy = app.buttons["Copy plan"]
@@ -863,9 +914,10 @@ final class LifeAdminUITests: XCTestCase {
         app.launch()
         assertWorkspaceReady()
         reveal(open)
-        XCTAssertTrue(app.otherElements["Your bills (1)"].exists)
-        XCTAssertTrue(app.otherElements["Saved plans (1)"].exists)
-        XCTAssertTrue(app.staticTexts["CI sample subscription"].exists)
+        XCTAssertTrue(showScreen(containing: app.otherElements["Your bills (1)"]))
+        XCTAssertTrue(showScreen(containing: app.otherElements["Saved plans (1)"]))
+        XCTAssertTrue(showScreen(containing: app.staticTexts["CI sample subscription"]))
+        reveal(open)
         open.tap()
         XCTAssertTrue(app.buttons["Copy plan"].waitForExistence(timeout: 5))
     }
@@ -875,6 +927,7 @@ final class LifeAdminUITests: XCTestCase {
         app.launch()
         assertWorkspaceReady()
         let open = app.buttons["Open plan"]
+        reveal(open)
         reveal(open)
         open.tap()
         let edit = app.buttons["Edit message"]
@@ -926,6 +979,7 @@ final class LifeAdminUITests: XCTestCase {
         app.launch()
         assertWorkspaceReady()
         reveal(open)
+        reveal(open)
         open.tap()
         reveal(edit)
         edit.tap()
@@ -944,6 +998,7 @@ final class LifeAdminUITests: XCTestCase {
         app.terminate()
         app.launch()
         assertWorkspaceReady()
+        reveal(open)
         reveal(open)
         open.tap()
         reveal(edit)
@@ -1143,6 +1198,7 @@ final class LifeAdminUITests: XCTestCase {
         if !choose.exists {
             let open = app.buttons["Add bill details"]
             reveal(open)
+            reveal(open)
             open.tap()
         }
         reveal(choose)
@@ -1284,6 +1340,7 @@ final class LifeAdminUITests: XCTestCase {
         assertWorkspaceReady()
         let open = app.buttons["Open plan"]
         reveal(open)
+        reveal(open)
         open.tap()
         let prepare = app.buttons["Prepare AI prompt"]
         reveal(prepare)
@@ -1329,8 +1386,9 @@ final class LifeAdminUITests: XCTestCase {
         app.launch()
         assertWorkspaceReady()
         reveal(open)
-        XCTAssertTrue(app.otherElements["Your bills (1)"].exists)
-        XCTAssertTrue(app.otherElements["Saved plans (1)"].exists)
+        XCTAssertTrue(showScreen(containing: app.otherElements["Your bills (1)"]))
+        XCTAssertTrue(showScreen(containing: app.otherElements["Saved plans (1)"]))
+        reveal(open)
         open.tap()
         reveal(prepare)
         XCTAssertFalse(app.textViews["AI prompt"].exists)
@@ -1382,7 +1440,7 @@ final class LifeAdminUITests: XCTestCase {
         // display. Require the acknowledged bill and frame the loaded overview.
         let overview = app.staticTexts["See what needs attention"]
         XCTAssertTrue(overview.waitForExistence(timeout: 60))
-        XCTAssertTrue(app.otherElements["Your bills (1)"].waitForExistence(timeout: 10))
+        XCTAssertTrue(showScreen(containing: app.otherElements["Your bills (1)"], timeout: 10))
         let opening = app.staticTexts["Opening your device records…"]
         let loaded = XCTNSPredicateExpectation(
             predicate: NSPredicate { _, _ in !opening.exists }, object: app)
@@ -1491,6 +1549,7 @@ final class LifeAdminUITests: XCTestCase {
 
         let open = app.buttons["Open plan"]
         let webView = app.webViews.firstMatch
+        showScreen(containing: open)
         for _ in 0..<8 {
             let frame = open.frame
             let centre = CGPoint(x: frame.midX, y: frame.midY)
@@ -1499,6 +1558,7 @@ final class LifeAdminUITests: XCTestCase {
         }
         XCTAssertTrue(open.isHittable, "The saved plan control should be reachable after scrolling the WebView")
         try audit("saved bill and plan controls")
+        reveal(open)
         open.tap()
         let nextSteps = app.staticTexts["Next Steps"]
         reveal(nextSteps)

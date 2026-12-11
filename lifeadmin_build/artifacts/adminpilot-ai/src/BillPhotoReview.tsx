@@ -1,4 +1,5 @@
 import {useEffect,useState} from 'react';
+import { showTabFor } from './lib/tabs';
 import BillPhotoIntake from './BillPhotoIntake';
 import {confirmBillReview,mergeBillPage} from './lib/offline/bill-intake.mjs';
 import type {IntakeFields} from './lib/offline/bill-intake.mjs';
@@ -24,7 +25,7 @@ export default function BillPhotoReview({candidates,onApply,onCancel,onBusy}:{on
     setIdentity(result.identity);
     return true;
   }
-  useEffect(() => { const heading=document.getElementById('bill-photo-review-heading'); heading?.focus(); heading?.scrollIntoView({behavior:'auto',block:'start'}); }, []);
+  useEffect(() => { const heading=document.getElementById('bill-photo-review-heading'); showTabFor(heading); heading?.focus(); heading?.scrollIntoView({behavior:'auto',block:'start'}); }, []);
   const labels:Record<keyof IntakeFields,string>={provider:'Provider',amount:'Monthly amount (GBP)',contract_end_date:'Contract end date (optional)',one_off_fee:'Separate one-off fee (GBP, optional)'};
   return <form aria-label="Review extracted bill details" onSubmit={event=>{event.preventDefault();if(busy||pendingPage)return;try {onApply(confirmBillReview(fields,confirmed));}catch {setError('Check every field and confirm your review before applying.');}}}>
     <h2 id="bill-photo-review-heading" tabIndex={-1} className="text-xl font-bold focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-700">Check the bill details</h2>

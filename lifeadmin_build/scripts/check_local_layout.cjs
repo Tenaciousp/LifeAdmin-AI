@@ -89,16 +89,23 @@ const assert = require('node:assert/strict');
     }
     await page.setViewportSize({width:768,height:1024});
     await page.evaluate(() => {document.documentElement.style.fontSize='32px';document.activeElement.blur();window.scrollTo(0,0);});
-    // Begin before the first focusable element, then traverse the full document.
-    await page.evaluate(() => {document.body.tabIndex=-1;document.body.focus();});
     const tabStops=[];
-    for (let i=0;i<240;i++) {
-      await page.keyboard.press('Tab');
-      await page.waitForFunction(() => {const e=document.activeElement,r=e.getBoundingClientRect();return e===document.body || (r.bottom>0 && r.top<innerHeight);},{},{timeout:3000});
-      const focused=await page.evaluate(() => {const e=document.activeElement,r=e.getBoundingClientRect(),s=getComputedStyle(e);return {tag:e.tagName,name:(e.getAttribute('aria-label')||e.textContent||e.id).trim().slice(0,80),href:e.getAttribute('href'),top:r.top,bottom:r.bottom,outlineStyle:s.outlineStyle,outlineWidth:s.outlineWidth,tabIndex:e.tabIndex};});
-      if(focused.tag==='BODY') break;
-      tabStops.push(focused);
+    const tabBar = name => page.getByRole('navigation',{name:'Household sections'}).getByRole('button',{name,exact:true});
+    // Each screen is its own tab: traverse the bill-help screen, then More (backups and support).
+    for (const screen of ['Bills','More']) {
+      await tabBar(screen).click();
+      await page.evaluate(() => {document.activeElement.blur();window.scrollTo(0,0);});
+      // Begin before the first focusable element, then traverse the full document.
+      await page.evaluate(() => {document.body.tabIndex=-1;document.body.focus();});
+      for (let i=0;i<240;i++) {
+        await page.keyboard.press('Tab');
+        await page.waitForFunction(() => {const e=document.activeElement,r=e.getBoundingClientRect();return e===document.body || (r.bottom>0 && r.top<innerHeight);},{},{timeout:3000});
+        const focused=await page.evaluate(() => {const e=document.activeElement,r=e.getBoundingClientRect(),s=getComputedStyle(e);return {tag:e.tagName,name:(e.getAttribute('aria-label')||e.textContent||e.id).trim().slice(0,80),href:e.getAttribute('href'),top:r.top,bottom:r.bottom,outlineStyle:s.outlineStyle,outlineWidth:s.outlineWidth,tabIndex:e.tabIndex};});
+        if(focused.tag==='BODY') break;
+        tabStops.push(focused);
+      }
     }
+    await tabBar('Bills').click();
     console.log('Keyboard stops:',tabStops.length);
     for (const layout of layouts) {
       assert(layout.scrollWidth<=layout.width+1,JSON.stringify(layout));
