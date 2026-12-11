@@ -297,7 +297,14 @@ final class LifeAdminUITests: XCTestCase {
         let control = app.descendants(matching: type).matching(
             NSPredicate(format: "label == %@", label)).firstMatch
         XCTAssertTrue(control.waitForExistence(timeout: 45))
-        XCTAssertTrue(control.frame.intersects(app.frame))
+        // The document sheet can expose its controls while still sliding in
+        // from below the screen. Wait for the control to arrive on screen.
+        let appFrame = app.frame
+        let onScreen = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            control.exists && control.frame.intersects(appFrame)
+        }, object: control)
+        XCTAssertEqual(XCTWaiter.wait(for: [onScreen], timeout: 15), .completed,
+                       "\(label) stayed outside the screen: \(control.frame)")
         if type == .button {
             let ready = XCTNSPredicateExpectation(
                 predicate: NSPredicate(format: "hittable == true"), object: control)
