@@ -102,6 +102,7 @@ const assert = require("node:assert/strict");
     await page.getByRole("heading", { name: "Synthetic water case · Plan", exact: true, level: 2 }).waitFor();
     await page.getByText("AI-service answer supplied and reviewed by you.", { exact: false }).waitFor();
     await page.reload();
+    await page.getByRole("navigation", { name: "Household sections" }).getByRole("button", { name: "Plans", exact: true }).click();
     await page.getByRole("button", { name: "Open plan", exact: true }).click();
     const fullPlan = page.locator("details").filter({ has: page.getByText("Read full AI plan", { exact: true }) });
     await fullPlan.locator(":scope > summary").click();
