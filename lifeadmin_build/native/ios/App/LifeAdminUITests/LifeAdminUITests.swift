@@ -764,6 +764,8 @@ final class LifeAdminUITests: XCTestCase {
         XCTAssertTrue(showScreen(containing: app.otherElements["Your bills (1)"]))
         XCTAssertTrue(showScreen(containing: app.otherElements["Saved plans (1)"]))
         XCTAssertTrue(showScreen(containing: app.staticTexts["CI sample subscription"]))
+        // The record checks above switch screens; return to the bill first.
+        reveal(markDone)
         XCTAssertFalse(app.buttons["Reopen"].exists)
         markDone.tap()
         XCTAssertTrue(app.staticTexts["Bill status saved."].waitForExistence(timeout: 20))
