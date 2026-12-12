@@ -45,7 +45,7 @@ test('review component edits reset consent, explicit confirmation applies only s
  vm.runInNewContext(compiled,{exports,document:{getElementById:id=>id==='bill-photo-review-heading'?heading:null},require:name=>name==='react'?{
   useState:initial=>{const i=index++;if(!(i in states))states[i]=initial;return [states[i],value=>{states[i]=value;}];},
   useEffect:effect=>{if(!mounted)effects.push(effect);}
- }:name.includes('BillPhotoIntake')?{default:()=>null}:name.includes('bill-intake')?{confirmBillReview,mergeBillPage}:require(name)});
+ }:name.includes('BillPhotoIntake')?{default:()=>null}:name.includes('lib/tabs')?{showTabFor:()=>{}}:name.includes('bill-intake')?{confirmBillReview,mergeBillPage}:require(name)});
  const render=()=>{index=0;const tree=exports.default({candidates:fields,onApply:v=>applied.push(v),onCancel:()=>cancelled++});const nodes=[];const visit=n=>{if(Array.isArray(n))n.forEach(visit);else if(n?.props){nodes.push(n);visit(n.props.children);}};visit(tree);effects.splice(0).forEach(effect=>effect());mounted=true;return nodes;};
  let nodes=render();assert.deepEqual(focusEvents,['focus','start']);nodes.find(n=>n.type==='form').props.onSubmit({preventDefault(){}});assert.equal(applied.length,0);
  nodes=render();nodes.find(n=>n.type==='input'&&n.props.type==='checkbox').props.onChange({target:{checked:true}});
@@ -165,7 +165,7 @@ function setupAdditionalPageReview(){
  vm.runInNewContext(compiled,{exports,document:{getElementById:()=>null},require:name=>name==='react'?{
   useState:initial=>{const i=index++;if(!(i in states))states[i]=initial;return [states[i],value=>{states[i]=typeof value==='function'?value(states[i]):value;}];},
   useEffect:()=>{}
- }:name.includes('BillPhotoIntake')?{default:()=>null}:name.includes('bill-intake')?{confirmBillReview,mergeBillPage}:require(name)});
+ }:name.includes('BillPhotoIntake')?{default:()=>null}:name.includes('lib/tabs')?{showTabFor:()=>{}}:name.includes('bill-intake')?{confirmBillReview,mergeBillPage}:require(name)});
  const candidates={provider:'Fictional Energy',amount:'89.00',contract_end_date:'',one_off_fee:''};
  const render=()=>{index=0;const tree=exports.default({candidates,onApply:value=>applied.push(value),onCancel(){},onBusy(){}});const nodes=[];const visit=n=>{if(Array.isArray(n))n.forEach(visit);else if(n?.props){nodes.push(n);visit(n.props.children);}};visit(tree);return nodes;};
  return {render,applied};

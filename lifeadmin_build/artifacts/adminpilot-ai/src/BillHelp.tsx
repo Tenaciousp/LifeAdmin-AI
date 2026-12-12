@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { showTabFor } from "./lib/tabs";
 import { LoadingSpinner } from "./Feedback";
 import ComparisonWorksheet from "./ComparisonWorksheet";
 import PlanEmailEditor, { planWithProviderEmail } from "./PlanEmailEditor";
@@ -102,7 +103,7 @@ export default function BillHelp({ task, onClose, onEdit, onProgress, onSave, on
   // Keep the product's five-stage household loop visible while the existing
   // form steps remain grouped inside the relevant stage.
   const visibleStage = draft.step <= 2 ? 2 : draft.step === 3 ? 3 : 4;
-  useEffect(() => { heading.current?.focus(); heading.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }, [draft.step]);
+  useEffect(() => { showTabFor(heading.current); heading.current?.focus(); heading.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }, [draft.step]);
   function change(patch: Partial<WorkflowDraft>) { setDraft(value => ({ ...value, ...patch, reviewed: false })); if (patch.method && patch.method !== "customer_api" || patch.step === 2 || patch.step === 4) setCustomerApiKey(""); setGeminiConsent(false); setCustomerConsent(false); setStatus(""); setError(""); onDirty(true); }
   async function act(operation: () => Promise<void>) {
     if (pending.current) return;
