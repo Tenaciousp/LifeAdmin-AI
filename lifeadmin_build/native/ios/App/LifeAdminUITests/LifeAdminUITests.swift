@@ -1023,9 +1023,11 @@ final class LifeAdminUITests: XCTestCase {
 
     private func chooseBillCategory(_ label: String) {
         // Bill categories are a grid of radio tiles rather than a select.
+        // WebKit on iOS exposes role="radio" tiles as Other elements with a 0/1 value.
         let tile = app.webViews.firstMatch.descendants(matching: .any).matching(
-            NSPredicate(format: "label == %@ AND (elementType == %d OR elementType == %d)", label,
-                        XCUIElement.ElementType.radioButton.rawValue, XCUIElement.ElementType.button.rawValue)).firstMatch
+            NSPredicate(format: "label == %@ AND (elementType == %d OR elementType == %d OR elementType == %d)", label,
+                        XCUIElement.ElementType.radioButton.rawValue, XCUIElement.ElementType.button.rawValue,
+                        XCUIElement.ElementType.other.rawValue)).firstMatch
         XCTAssertTrue(tile.waitForExistence(timeout: 10), "Bill category tile \(label) must exist")
         reveal(tile)
         tile.tap()
