@@ -1215,13 +1215,9 @@ final class LifeAdminUITests: XCTestCase {
     }
 
     private func exerciseBillPhotoReviewAndCancellation() {
+        // The scan card leads the Bills screen whether or not the typed form is open.
         let choose = app.buttons["Choose bill photo"]
-        if !choose.exists {
-            let open = app.buttons["Add bill details"]
-            reveal(open)
-            reveal(open)
-            open.tap()
-        }
+        reveal(choose)
         reveal(choose)
         choose.tap()
         selectSyntheticBillPhoto(at: 0)

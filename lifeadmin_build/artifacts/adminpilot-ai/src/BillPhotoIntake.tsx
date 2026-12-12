@@ -2,10 +2,11 @@ import {useRef, useState} from 'react';
 import {Capacitor, registerPlugin} from '@capacitor/core';
 import {readBillPhoto} from './lib/offline/bill-intake.mjs';
 import type {IntakeFields} from './lib/offline/bill-intake.mjs';
+import {Camera, ImageUp} from 'lucide-react';
 import {LoadingSpinner} from './Feedback';
 
 const photo = registerPlugin<{readBillPhoto(input:{source:'photos'|'camera'}):Promise<unknown>}>('LifeAdminBillPhoto');
-export default function BillPhotoIntake({onReview,onBusy,additional=false}:{additional?:boolean;onBusy:(busy:boolean)=>void;onReview:(fields:IntakeFields)=>boolean|void}) {
+export default function BillPhotoIntake({onReview,onBusy,additional=false,hero=false}:{additional?:boolean;hero?:boolean;onBusy:(busy:boolean)=>void;onReview:(fields:IntakeFields)=>boolean|void}) {
   const active = useRef(false);
   const [busy,setBusy] = useState(false);
   const [message,setMessage] = useState('');
@@ -27,8 +28,19 @@ export default function BillPhotoIntake({onReview,onBusy,additional=false}:{addi
         ? failure.message : 'The photo could not be opened. Try again or enter the bill manually.');
     } finally { active.current=false; setBusy(false); onBusy(false); }
   }
+  if (hero) return <section aria-label="Read a bill photo" className="mt-4 rounded-2xl border-2 border-violet-300 bg-gradient-to-b from-violet-50 to-white p-5">
+    <div className="flex items-start gap-3"><span aria-hidden="true" className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-violet-700 text-white"><Camera size={26}/></span><div className="min-w-0"><h3 className="text-xl font-bold text-violet-950">Scan or upload your bill</h3><p className="mt-1 text-slate-700">HomeAdmin reads the provider, monthly amount and dates for you. You check every value before saving.</p></div></div>
+    {supported ? <div className="mt-4 grid gap-3 sm:grid-cols-2">
+      <button type="button" disabled={busy} onClick={()=>void select('camera')} className="flex min-h-[56px] items-center justify-center gap-2 rounded-xl bg-violet-700 px-4 py-3 text-lg font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-700 disabled:opacity-50"><Camera aria-hidden="true" size={22}/>Take bill photo</button>
+      <button type="button" disabled={busy} onClick={()=>void select('photos')} className="flex min-h-[56px] items-center justify-center gap-2 rounded-xl border-2 border-violet-700 bg-white px-4 py-3 text-lg font-semibold text-violet-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-700 disabled:opacity-50"><ImageUp aria-hidden="true" size={22}/>Choose bill photo</button>
+    </div> : <p className="mt-4 rounded-xl bg-white p-3 text-slate-700">Photo reading works in the HomeAdmin iPhone and iPad app. On this device, type the details below.</p>}
+    <p className="mt-3 text-sm text-slate-600">Monthly bills in GBP. Photos are read on this device and never uploaded or kept. Unknown values stay blank.</p>
+    {busy && <p role="status" aria-busy="true" className="mt-3 flex items-center gap-2"><LoadingSpinner/>Reading your bill on this device…</p>}
+    {message && <p role="status" className="mt-3">{message}</p>}
+    {error && <p role="alert" className="mt-3 text-red-900">{error}</p>}
+  </section>;
   return <section aria-label="Read a bill photo" className="mt-3 rounded-xl border border-violet-200 bg-violet-50 p-4">
-    <h4 className="font-semibold text-violet-950">{additional ? 'Add another bill page' : 'Quickest: scan your bill'}</h4>
+    <h4 className="font-semibold text-violet-950">{additional ? 'Add another bill page' : 'Scan a bill page'}</h4>
     <p className="mt-2 text-sm text-slate-700">For monthly bills in GBP. Read a clear photo on this device, then check the details before applying. Photos are not uploaded or kept by HomeAdmin. Unknown values stay blank.</p>
     {supported ? <div className="mt-3 flex flex-wrap gap-3">
       <button type="button" disabled={busy} onClick={()=>void select('photos')} className="min-h-[44px] rounded-xl bg-violet-700 px-4 py-2 font-semibold text-white disabled:opacity-50">{additional ? 'Choose another page' : 'Choose bill photo'}</button>
