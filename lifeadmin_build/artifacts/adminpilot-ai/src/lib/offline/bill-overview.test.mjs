@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { billOverview, recurringCost, money, sortBills } from "./bill-overview.mjs";
+import { billOverview, recurringCost, money, sortBills, nextBillDate } from "./bill-overview.mjs";
 import { fieldsFor } from "./bill-types.mjs";
 import { generateLocalResult } from "./plans.mjs";
 import { openLocalStore } from "./storage.mjs";
@@ -61,4 +61,11 @@ test("bill sorting uses the earliest valid date, keeps undated bills last and pr
 test("cost sorting normalises periods but never ranks across currencies", () => {
   const bills = [task('Missing',{}),task('UK annual',{amount:'120',currency:'GBP',billing_frequency:'Yearly'}),task('US',{amount:'999',currency:'USD',billing_frequency:'Monthly'}),task('UK monthly',{amount:'20',currency:'GBP',billing_frequency:'Monthly'})];
   assert.deepEqual(sortBills(bills,'cost').map(b=>b.id), ['UK monthly','UK annual','US','Missing']);
+});
+
+test("list cards show the earliest saved date with a calendar day count", () => {
+  assert.equal(nextBillDate(task("none", {}), "2026-12-13"), null);
+  assert.deepEqual(nextBillDate(task("two", { renewal_date: "2027-01-10", notice_deadline: "2026-12-20", follow_up_date: "not a date" }), "2026-12-13"), { kind: "Give notice by", date: "2026-12-20", days: 7, overdue: false });
+  assert.deepEqual(nextBillDate(task("late", { next_payment_date: "2026-12-01" }), "2026-12-13"), { kind: "Payment", date: "2026-12-01", days: -12, overdue: true });
+  assert.equal(nextBillDate(task("today", { contract_expiry: "2026-12-13" }), "2026-12-13").days, 0);
 });

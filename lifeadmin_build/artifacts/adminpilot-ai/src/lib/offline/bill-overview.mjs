@@ -39,10 +39,20 @@ export function billOverview(tasks, today = new Date().toLocaleDateString("en-CA
   return { active: active.length, priced, unpriced: active.length - priced, totals: [...totals.values()].sort((a, b) => a.currency.localeCompare(b.currency)), upcoming };
 }
 
+const dateKinds = [["next_payment_date", "Payment"], ["renewal_date", "Renewal"], ["contract_expiry", "Contract ends"], ["notice_deadline", "Give notice by"], ["follow_up_date", "Follow-up"]];
+
+// The earliest saved date on a bill, for list cards. Day counts use calendar
+// dates only, so time zones never shift a due date by one day.
+export function nextBillDate(task, today = new Date().toLocaleDateString("en-CA")) {
+  const found = dateKinds.map(([key, kind]) => ({ kind, date: task.details?.[key] })).filter(entry => validDiaryDate(entry.date)).sort((a, b) => a.date.localeCompare(b.date))[0];
+  if (!found) return null;
+  const days = Math.round((Date.UTC(...found.date.split("-").map((v, i) => i === 1 ? Number(v) - 1 : Number(v))) - Date.UTC(...today.split("-").map((v, i) => i === 1 ? Number(v) - 1 : Number(v)))) / 86400000);
+  return { ...found, days, overdue: days < 0 };
+}
+
 // Sort display copies only; saved records and currency values are never changed.
 export function sortBills(tasks, order = "next_date") {
-  const nextDate = task => ["next_payment_date", "renewal_date", "contract_expiry", "notice_deadline", "follow_up_date"]
-    .map(key => task.details?.[key]).filter(validDiaryDate).sort()[0] || "9999-12-31";
+  const nextDate = task => nextBillDate(task, "2000-01-01")?.date || "9999-12-31";
   const byName = (a, b) => String(a.title || "").localeCompare(String(b.title || "")) || String(a.id).localeCompare(String(b.id));
   return [...tasks].sort((a, b) => {
     if (order === "name") return byName(a, b);
