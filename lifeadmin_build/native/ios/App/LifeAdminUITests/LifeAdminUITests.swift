@@ -1021,6 +1021,18 @@ final class LifeAdminUITests: XCTestCase {
         cancel.tap()
     }
 
+    private func chooseBillCategory(_ label: String) {
+        // Bill categories are a grid of radio tiles rather than a select.
+        // WebKit on iOS exposes role="radio" tiles as Other elements with a 0/1 value.
+        let tile = app.webViews.firstMatch.descendants(matching: .any).matching(
+            NSPredicate(format: "label == %@ AND (elementType == %d OR elementType == %d OR elementType == %d)", label,
+                        XCUIElement.ElementType.radioButton.rawValue, XCUIElement.ElementType.button.rawValue,
+                        XCUIElement.ElementType.other.rawValue)).firstMatch
+        XCTAssertTrue(tile.waitForExistence(timeout: 10), "Bill category tile \(label) must exist")
+        reveal(tile)
+        tile.tap()
+    }
+
     private func chooseBillSelectValue(label: String, value: String) {
         let web = app.webViews.firstMatch
         let named = web.descendants(matching: .any)
@@ -1205,13 +1217,9 @@ final class LifeAdminUITests: XCTestCase {
     }
 
     private func exerciseBillPhotoReviewAndCancellation() {
+        // The scan card leads the Bills screen whether or not the typed form is open.
         let choose = app.buttons["Choose bill photo"]
-        if !choose.exists {
-            let open = app.buttons["Add bill details"]
-            reveal(open)
-            reveal(open)
-            open.tap()
-        }
+        reveal(choose)
         reveal(choose)
         choose.tap()
         selectSyntheticBillPhoto(at: 0)
@@ -1313,7 +1321,7 @@ final class LifeAdminUITests: XCTestCase {
 
         // The reviewed draft starts untyped. Classify Sky as broadband only
         // after applying, then verify the first classification kept approved fields.
-        chooseBillSelectValue(label: "Bill category", value: "Phone, internet and TV")
+        chooseBillCategory("Phone, internet and TV")
         chooseBillSelectValue(label: "Which bill is it?", value: "Broadband / internet")
         chooseBillSelectValue(label: "What would you like help with?", value: "Get a better deal / reduce cost")
 
