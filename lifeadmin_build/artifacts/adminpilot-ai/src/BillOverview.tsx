@@ -2,6 +2,7 @@ import { useState } from "react";
 import { billOverview, money } from "./lib/offline/bill-overview.mjs";
 import { EmptyState } from "./Feedback";
 import { initialWorkflow } from "./lib/offline/bill-workflow.mjs";
+import { showTabFor } from "./lib/tabs";
 
 export default function BillOverview({ tasks, plans = [], onEdit, onAdd, onHelp }: { tasks: any[]; plans?: any[]; onEdit: (task: any) => void; onAdd: () => void; onHelp?: (task: any) => void }) {
   const overview = billOverview(tasks);
@@ -12,6 +13,7 @@ export default function BillOverview({ tasks, plans = [], onEdit, onAdd, onHelp 
   const jump = (id: string) => {
     const destination = document.getElementById(id);
     if (!destination) return;
+    showTabFor(destination);
     // A scroll alone leaves keyboard and screen-reader users at the old control.
     destination.setAttribute("tabindex", "-1");
     destination.focus({ preventScroll: true });
@@ -20,15 +22,10 @@ export default function BillOverview({ tasks, plans = [], onEdit, onAdd, onHelp 
   return <section id="overview" aria-labelledby="overview-title" className="space-y-5 scroll-mt-24">
     <div className="rounded-3xl border border-violet-200 bg-gradient-to-br from-violet-50 via-white to-teal-50 p-5 text-slate-950 shadow-sm sm:p-7">
       <div className="flex flex-wrap items-start justify-between gap-5"><div><h3 className="flex min-h-[44px] items-center text-base font-bold text-violet-800">Your household at a glance</h3><h2 id="overview-title" className="mt-2 text-2xl font-bold sm:text-3xl">See what needs attention</h2><p className="mt-3 max-w-xl text-slate-700">This overview counts your saved bills, shows the important dates you entered and highlights missing cost details. Select any number below to see the related records. HomeAdmin does not check whether a bill was paid.</p></div><button className="min-h-[44px] rounded-xl bg-violet-700 px-5 py-3 font-semibold text-white hover:bg-violet-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-700" onClick={onAdd}>Add a bill</button></div>
-      <nav aria-label="Home quick actions" className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        <button type="button" className="min-h-[76px] rounded-xl border border-violet-200 bg-white p-4 text-left font-semibold text-violet-950 hover:bg-violet-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-700" onClick={onAdd}><span className="block">Add a bill</span><span className="mt-1 block text-sm font-normal text-slate-600">Save details and dates on this device</span></button>
-        <button type="button" className="min-h-[76px] rounded-xl border border-violet-200 bg-white p-4 text-left font-semibold text-violet-950 hover:bg-violet-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-700" onClick={() => jump("saved-bills")}><span className="block">Your bills</span><span className="mt-1 block text-sm font-normal text-slate-600">View, edit or get help with a saved bill</span></button>
-        <button type="button" className="min-h-[76px] rounded-xl border border-violet-200 bg-white p-4 text-left font-semibold text-violet-950 hover:bg-violet-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-700" onClick={() => jump("saved-plans")}><span className="block">Saved plans and letters · {plans.length}</span><span className="mt-1 block text-sm font-normal text-slate-600">Return to an answer or message draft</span></button>
-        <button type="button" className="min-h-[76px] rounded-xl border border-violet-200 bg-white p-4 text-left font-semibold text-violet-950 hover:bg-violet-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-700" onClick={() => jump("household-diary")}><span className="block">Diary and reminders</span><span className="mt-1 block text-sm font-normal text-slate-600">Check payment, renewal and follow-up dates</span></button>
-        <button type="button" className="min-h-[76px] rounded-xl border border-violet-200 bg-white p-4 text-left font-semibold text-violet-950 hover:bg-violet-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-700" onClick={() => jump("device-data")}><span className="block">Data and backups</span><span className="mt-1 block text-sm font-normal text-slate-600">Export or restore your device records</span></button>
-        {unfinished.length > 0 && <button type="button" className="min-h-[76px] rounded-xl border border-teal-300 bg-teal-50 p-4 text-left font-semibold text-teal-950 hover:bg-teal-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-700" onClick={() => jump("unfinished-bill-help")}><span className="block">Continue saved help · {unfinished.length}</span><span className="mt-1 block text-sm font-normal text-slate-700">Pick up where you stopped</span></button>}
-      </nav>
-      <p className="mt-5 text-sm text-slate-700">Quick links below take you to your bills, dates or unfinished help. The figures are summaries of information you entered, not charges taken or savings verified.</p>
+      {unfinished.length > 0 && <nav aria-label="Home quick actions" className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <button type="button" className="min-h-[76px] rounded-xl border border-teal-300 bg-teal-50 p-4 text-left font-semibold text-teal-950 hover:bg-teal-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-700" onClick={() => jump("unfinished-bill-help")}><span className="block">Continue saved help · {unfinished.length}</span><span className="mt-1 block text-sm font-normal text-slate-700">Pick up where you stopped</span></button>
+      </nav>}
+      <p className="mt-5 text-sm text-slate-700">Tap a figure to open the matching screen. The figures are summaries of information you entered, not charges taken or savings verified.</p>
       <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{[
         { label: "Active bills", value: String(overview.active), target: "saved-bills", action: "View bills" },
         { label: "Dates to review", value: String(overview.upcoming.length), target: "upcoming-bills", action: "Review dates" },
