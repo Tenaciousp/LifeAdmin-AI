@@ -3,13 +3,16 @@
 export function renewalSections(task) {
   const details = task?.details && !Array.isArray(task.details) && typeof task.details === "object" ? task.details : {};
   const value = (key, fallback = "not supplied") => String(details[key] || fallback).trim();
+  // Dual fuel bills store each fuel separately. Join them when the combined field is blank.
+  const perFuel = (key, suffix, unit) => value(key, ["electricity", "gas"].map(fuel => [fuel, value(fuel + suffix, "")]).filter(([, found]) => found)
+    .map(([fuel, found]) => fuel + " " + found + (/[a-z]/i.test(found) ? "" : " " + unit)).join("; ") || "not supplied");
   const provider = value("provider", "the supplier");
   const reference = value("account_reference", "");
   const supply = value("utility_type");
-  const usage = value("annual_usage");
+  const usage = perFuel("annual_usage", "_usage", "kWh");
   const tariff = value("tariff");
-  const rate = value("unit_rate");
-  const standing = value("standing_charge");
+  const rate = perFuel("unit_rate", "_unit_rate", "p/kWh");
+  const standing = perFuel("standing_charge", "_standing_charge", "p/day");
   const current = value("current_price", details.amount || "not supplied");
   const currentPeriod = value("current_price_frequency");
   const quote = value("new_quote");

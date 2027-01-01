@@ -10,6 +10,12 @@ const monthlyFactors = { Weekly: 52 / 12, Fortnightly: 26 / 12, "Four-weekly": 1
 // currency from an ambiguous symbol or combine currencies without an FX source.
 export function recurringCost(task) {
   const d = task.details || {};
+  // A supplier's yearly estimate covers winter and summer, so it comes before a payment or a single bill.
+  const estimate = String(d.annual_estimate || "").replace(/[£,\s]/g, "");
+  if (/^\d{1,9}(\.\d{1,2})?$/.test(estimate) && Number(estimate) > 0 && currencies.includes(d.currency)) {
+    const yearly = Number(estimate);
+    return { currency: d.currency, amount: yearly / 12, monthly: yearly / 12, yearly, estimate: true };
+  }
   const raw = String(d.amount || "").trim();
   const factor = monthlyFactors[d.billing_frequency];
   if (!/^\d+(\.\d{1,3})?$/.test(raw) || !currencies.includes(d.currency) || !factor) return null;

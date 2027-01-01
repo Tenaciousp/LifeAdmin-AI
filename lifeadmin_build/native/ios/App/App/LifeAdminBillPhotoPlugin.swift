@@ -2,13 +2,12 @@ import Foundation
 import UIKit
 import PhotosUI
 import AVFoundation
-import Vision
 import ImageIO
 import UniformTypeIdentifiers
 import Capacitor
 
 @objc(LifeAdminBillPhotoPlugin)
-public class LifeAdminBillPhotoPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControllerDelegate, UIImagePickerControllerDelegate, UINavigationControllerDelegate, UIAdaptivePresentationControllerDelegate {
+public class LifeAdminBillPhotoPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControllerDelegate, UIImagePickerControllerDelegate, UINavigationControllerDelegate, UIAdaptivePresentationControllerDelegate, UIDocumentPickerDelegate {
     public let identifier = "LifeAdminBillPhotoPlugin"
     public let jsName = "LifeAdminBillPhoto"
     public let pluginMethods: [CAPPluginMethod] = [CAPPluginMethod(name: "readBillPhoto", returnType: CAPPluginReturnPromise)]
@@ -19,8 +18,8 @@ public class LifeAdminBillPhotoPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerView
     @objc func readBillPhoto(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
             guard self.pending == nil else { call.reject("Another bill photo is already open.", "busy"); return }
-            guard let source = call.getString("source"), ["photos", "camera"].contains(source) else {
-                call.reject("Choose Photos or Camera.", "invalid_source"); return
+            guard let source = call.getString("source"), ["photos", "camera", "file"].contains(source) else {
+                call.reject("Choose Photos, Camera or a file.", "invalid_source"); return
             }
             guard let controller = self.bridge?.viewController, controller.presentedViewController == nil else {
                 call.reject("Close the open window and try again.", "unavailable"); return
@@ -33,6 +32,14 @@ public class LifeAdminBillPhotoPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerView
                 configuration.filter = .images
                 configuration.selectionLimit = 1
                 let picker = PHPickerViewController(configuration: configuration)
+                picker.delegate = self
+                self.activePicker = picker
+                controller.present(picker, animated: true)
+                picker.presentationController?.delegate = self
+            } else if source == "file" {
+                // The system hands over a temporary copy of the one file the person chooses.
+                let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.pdf, .image], asCopy: true)
+                picker.allowsMultipleSelection = false
                 picker.delegate = self
                 self.activePicker = picker
                 controller.present(picker, animated: true)
@@ -87,18 +94,50 @@ public class LifeAdminBillPhotoPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerView
         provider.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { url, _ in
             guard let url,
                   let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
-                  let size = attributes[.size] as? NSNumber, size.intValue <= 25 * 1024 * 1024,
-                  let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-                  let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                    kCGImageSourceCreateThumbnailFromImageAlways: true,
-                    kCGImageSourceCreateThumbnailWithTransform: true,
-                    kCGImageSourceThumbnailMaxPixelSize: 3000
-                  ] as CFDictionary) else {
+                  let size = attributes[.size] as? NSNumber, size.intValue <= BillTextReader.maximumFileBytes,
+                  let image = self.reducedImage(at: url) else {
                 self.complete(["status": "unreadable"], requestToken); return
             }
             DispatchQueue.global(qos: .userInitiated).async {
                 self.recognize(image, requestToken)
             }
+        }
+    }
+
+    private func reducedImage(at url: URL) -> CGImage? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 3000
+        ] as CFDictionary)
+    }
+
+    public func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        guard controller === activePicker else { return }
+        activePicker = nil
+        finish(["status": "cancelled"])
+    }
+
+    public func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        // The document picker closes itself, unlike the photo and camera pickers.
+        guard controller === activePicker, let requestToken = token, let url = urls.first else {
+            urls.forEach { try? FileManager.default.removeItem(at: $0) }
+            return
+        }
+        activePicker = nil
+        startTimeout(requestToken, seconds: 120)
+        DispatchQueue.global(qos: .userInitiated).async {
+            defer { urls.forEach { try? FileManager.default.removeItem(at: $0) } }
+            guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentTypeKey]),
+                  let size = values.fileSize, size <= BillTextReader.maximumFileBytes, let type = values.contentType else {
+                self.complete(["status": "unreadable"], requestToken); return
+            }
+            if type.conforms(to: .pdf) {
+                self.deliver(BillTextReader.read(pdf: url), requestToken)
+            } else if let image = self.reducedImage(at: url) {
+                self.deliver(BillTextReader.read(image: image), requestToken)
+            } else { self.complete(["status": "unreadable"], requestToken) }
         }
     }
 
@@ -130,28 +169,20 @@ public class LifeAdminBillPhotoPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerView
     }
 
     private func recognize(_ image: CGImage, _ requestToken: UUID?) {
-        autoreleasepool {
-            let request = VNRecognizeTextRequest()
-            request.recognitionLevel = .accurate
-            request.recognitionLanguages = ["en-GB"]
-            request.usesLanguageCorrection = true
-            do {
-                try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
-                let text = (request.results ?? []).compactMap { observation -> String? in
-                    guard let candidate = observation.topCandidates(1).first, candidate.confidence >= 0.5 else { return nil }
-                    return candidate.string
-                }.joined(separator: "\n")
-                guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                    complete(["status": "unreadable"], requestToken); return
-                }
-                // Never send the image, URL or raw text across the JavaScript bridge.
-                complete(["status": "recognized", "fields": BillPhotoFields.extract(text)], requestToken)
-            } catch { complete(["status": "unreadable"], requestToken) }
+        autoreleasepool { deliver(BillTextReader.read(image: image), requestToken) }
+    }
+
+    // Never send the image, file, URL or raw text across the JavaScript bridge.
+    private func deliver(_ result: BillTextReader.Result, _ requestToken: UUID?) {
+        switch result {
+        case .recognized(let fields): complete(["status": "recognized", "fields": fields], requestToken)
+        case .locked: complete(["status": "locked"], requestToken)
+        case .unreadable: complete(["status": "unreadable"], requestToken)
         }
     }
 
-    private func startTimeout(_ requestToken: UUID?) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 60) {
+    private func startTimeout(_ requestToken: UUID?, seconds: Double = 60) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
             guard self.token == requestToken, self.pending != nil else { return }
             self.finish(["status": "unreadable"])
         }
