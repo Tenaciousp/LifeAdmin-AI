@@ -53,6 +53,10 @@ class OfflineEnergyTests(unittest.TestCase):
         tasks = [{}, {"details": None}, {"details": []}, {"details": complete}]
         tasks += [{"details": {**complete, key: ""}} for key in complete]
         tasks += [{"details": {**complete, "current_price": "£130", "renewal_date": "2027-03-01"}}]
+        split = {"utility_type": "Dual fuel", "electricity_usage": "2400", "gas_usage": "9000 kWh", "electricity_unit_rate": "35.5",
+                 "gas_unit_rate": "7.25p/kWh", "electricity_standing_charge": "55", "gas_standing_charge": ""}
+        tasks += [{"details": split}, {"details": {**split, "annual_usage": "combined"}}]
+        self.assertIn("electricity 2400 kWh; gas 9000 kWh", reference.renewal_sections({"details": split})["next_steps"])
         for task, actual in zip(tasks, self.local(tasks), strict=True):
             with self.subTest(task=task):
                 self.assertEqual(actual, reference.renewal_sections(task))

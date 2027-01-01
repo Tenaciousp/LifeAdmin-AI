@@ -2,7 +2,21 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
+
+
+def _per_fuel(details: dict[str, Any], key: str, suffix: str, unit: str) -> str:
+    """Join separate dual fuel values when the combined field is blank."""
+    combined = str(details.get(key) or "").strip()
+    if combined:
+        return combined
+    parts = []
+    for fuel in ("electricity", "gas"):
+        found = str(details.get(fuel + suffix) or "").strip()
+        if found:
+            parts.append(f"{fuel} {found}" + ("" if re.search("[a-z]", found, re.I) else f" {unit}"))
+    return "; ".join(parts) or "not supplied"
 
 
 def renewal_sections(task: dict[str, Any]) -> dict[str, str]:
@@ -10,10 +24,10 @@ def renewal_sections(task: dict[str, Any]) -> dict[str, str]:
     provider = str(details.get("provider") or "the supplier").strip()
     account_reference = str(details.get("account_reference") or "").strip()
     utility_type = str(details.get("utility_type") or "not supplied").strip()
-    annual_usage = str(details.get("annual_usage") or "not supplied").strip()
+    annual_usage = _per_fuel(details, "annual_usage", "_usage", "kWh")
     tariff = str(details.get("tariff") or "not supplied").strip()
-    unit_rate = str(details.get("unit_rate") or "not supplied").strip()
-    standing_charge = str(details.get("standing_charge") or "not supplied").strip()
+    unit_rate = _per_fuel(details, "unit_rate", "_unit_rate", "p/kWh")
+    standing_charge = _per_fuel(details, "standing_charge", "_standing_charge", "p/day")
     current_price = str(details.get("current_price") or details.get("amount") or "not supplied").strip()
     current_price_frequency = str(details.get("current_price_frequency") or "not supplied").strip()
     renewal_quote = str(details.get("new_quote") or "not supplied").strip()

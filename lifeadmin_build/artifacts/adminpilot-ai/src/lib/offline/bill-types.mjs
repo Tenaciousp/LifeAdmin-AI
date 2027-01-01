@@ -88,6 +88,12 @@ export function fieldsFor(categoryId, goalId, details = {}) {
     field("electricity_standing_charge", "Electricity standing charge (p/day)", "text"),
     field("gas_standing_charge", "Gas standing charge (p/day)", "text"),
   );
+  if (categoryId === "energy_water") fields.push(
+    field("bill_charge", "Charges on this bill", "text", { placeholder: "e.g. 96.40, the total for this bill only" }),
+    field("annual_estimate", "Supplier's yearly estimate", "text", { placeholder: "e.g. 1150.00, used for your forecast" }),
+    field("bill_period", "Dates covered by the bill", "text", { placeholder: "e.g. 1 Mar 2026 to 31 Mar 2026" }),
+    field("rate_change", "Price change on this bill", "text", { placeholder: "e.g. 24p/kWh to 27p/kWh from 1 April 2026" }),
+  );
   const common = [field("country", "Country / region of this bill", "select", { options: countries }), field("currency", "Bill currency", "select", { options: currencies }), field("billing_frequency", "Payment frequency", "select", { options: frequencies }), field("next_payment_date", "Next payment date", "date")];
   for (const item of common) {
     const index = fields.findIndex(existing => existing.id === item.id);
@@ -98,6 +104,7 @@ export function fieldsFor(categoryId, goalId, details = {}) {
   return fields.filter(item => item.id !== "desired_outcome" && !(categoryId === "water" && ["Unmetered / rateable value", "Assessed charge", "Included in council tax / rates", "Flat / assessed charge", "Included in rent / local taxes"].includes(details.billing_basis) && ["meter_reading", "reading_basis", "water_usage"].includes(item.id))).map(item => {
     if (details.country && details.country !== "United Kingdom" && item.id === "water_region") return { ...item, label: "State, province or municipality", type: "text", options: undefined, placeholder: "Local area served by your water authority" };
     if (details.country && details.country !== "United Kingdom" && item.id === "billing_basis") return { ...item, options: ["Metered", "Flat / assessed charge", "Included in rent / local taxes", "Not sure"] };
+    if (item.id === "amount" && categoryId === "energy_water") return { ...item, label: "Regular payment (such as your Direct Debit)", placeholder: "e.g. 95.00 (numbers only)" };
     if (item.id === "amount") return { ...item, label: "Bill amount", placeholder: "e.g. 45.00 (numbers only for cost summaries)" };
     if (details.country && details.country !== "United Kingdom" && item.id === "provider") return { ...item, placeholder: "Company or organisation shown on your bill" };
     if (categoryId !== "energy_water") return item;

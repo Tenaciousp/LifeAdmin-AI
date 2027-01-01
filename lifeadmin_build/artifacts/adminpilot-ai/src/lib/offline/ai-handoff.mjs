@@ -1,6 +1,7 @@
 import { catalog } from "./domain.mjs";
 import { diaryDates } from "./diary.mjs";
 import { billGroups } from "./bill-picker.mjs";
+import { fieldsFor } from "./bill-types.mjs";
 
 export const aiServices = [
   { id: "copilot", name: "Copilot (Microsoft, free option)", url: "https://copilot.microsoft.com/" },
@@ -33,22 +34,27 @@ const labels = new Map(catalog().categories.flatMap(x => x.fields).concat(catalo
 for (const field of diaryDates) labels.set(field.id, field.label);
 labels.set("bill_group_id", "Bill category");
 labels.set("bill_type_id", "Bill type");
+// Energy facts keep the names shown on the energy form.
+const energyLabels = new Map(fieldsFor("energy_water", "check_bill", { utility_type: "Dual fuel" }).map(x => [x.id, x.label]));
+const isEnergy = details => details?.bill_group_id === "energy" || ["Electricity", "Gas", "Dual fuel"].includes(details?.utility_type);
 const pickerLabels = new Map([
   ["bill_group_id", new Map(billGroups.map(group => [group.id, group.label]))],
   ["bill_type_id", new Map(billGroups.flatMap(group => group.types.map(type => [type.id, type.label])))],
 ]);
 for (const [id, label] of [["country", "Country / region"], ["country_name", "Country or territory"], ["currency", "Bill currency"], ["service_type", "Service type"], ["local_area", "State / province / municipality"]]) labels.set(id, label);
-const defaultFields = new Set([...diaryDates.map(x => x.id),"provider", "amount", "billing_frequency", "water_region", "billing_basis", "water_services", "reading_basis", "water_usage", "bill_period", "date", "next_payment_date", "minimum_term_end", "new_quote", "tariff", "utility_type", "annual_usage", "unit_rate", "standing_charge", "exit_fee", "policy_type", "billing_route", "auto_renewal"]);
+const defaultFields = new Set([...diaryDates.map(x => x.id),"provider", "amount", "billing_frequency", "water_region", "billing_basis", "water_services", "reading_basis", "water_usage", "bill_period", "date", "next_payment_date", "minimum_term_end", "new_quote", "tariff", "utility_type", "annual_usage", "unit_rate", "standing_charge", "exit_fee", "policy_type", "billing_route", "auto_renewal",
+  "electricity_usage", "gas_usage", "electricity_unit_rate", "gas_unit_rate", "electricity_standing_charge", "gas_standing_charge", "bill_charge", "annual_estimate", "rate_change"]);
 for (const id of ["country", "country_name", "currency", "service_type", "local_area"]) defaultFields.add(id);
 const preferenceKey = "lifeadmin-preferred-ai-v1";
 
 export function promptFields(plan) {
+  const energy = isEnergy(plan.known_details);
   return Object.entries(plan.known_details || {}).filter(([key, value]) =>
     !key.startsWith("diary_") && !["__proto__", "constructor", "prototype"].includes(key) && value != null && String(value).trim() &&
     ["string", "number", "boolean"].includes(typeof value) &&
     (!pickerLabels.has(key) || pickerLabels.get(key).has(String(value)))).map(([key, value]) => ({
-      key, label: labels.get(key) || key.replaceAll("_", " "),
-      value: pickerLabels.get(key)?.get(String(value)) || String(value), selected: defaultFields.has(key),
+      key, label: (energy && energyLabels.get(key)) || labels.get(key) || key.replaceAll("_", " "),
+      value: pickerLabels.get(key)?.get(String(value)) || String(value), selected: defaultFields.has(key) || (energy && key === "what_happened"),
     }));
 }
 export function preferredAi(storage) {
